@@ -1,0 +1,53 @@
+rules:
+  - id: metarang-nextjs-dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: "Unsafe usage of dangerouslySetInnerHTML detected. Sanitize HTML with DOMPurify before rendering."
+    pattern-either:
+      - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $X }} ... />'
+      - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $X }} ...>...</$TAG>'
+    metadata:
+      category: security
+      cwe: "CWE-79: Cross-Site Scripting (XSS)"
+      metarang_severity: HIGH
+
+  - id: metarang-go-sql-fmt-sprintf
+    languages: [go]
+    severity: ERROR
+    message: "Potential SQL injection via fmt.Sprintf in database query. Use parameterized queries."
+    patterns:
+      - pattern: $DB.$METHOD(fmt.Sprintf($QUERY, ...))
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(Query|QueryRow|Exec|Raw)$
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+      metarang_severity: CRITICAL
+
+  - id: metarang-hardcoded-jwt-secret
+    languages: [go, typescript, javascript, php]
+    severity: ERROR
+    message: "Hardcoded JWT signing secret detected. Load secrets exclusively from environment variables."
+    pattern-regex: '(?i)(jwt_secret|jwtSecret)\s*[:=]\s*["''][a-zA-Z0-9_\-!@#$%^&*]{8,}["'']'
+    metadata:
+      category: security
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+      metarang_severity: CRITICAL
+
+  - id: metarang-github-actions-unpinned-external-action
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      External GitHub Actions step uses a mutable tag or branch reference.
+      Pin third-party actions to a full 40-character commit SHA instead
+      (internal WORLD-OF-METARANG/ci-actions workflows must use @v2).
+    paths:
+      include:
+        - ".github/workflows/*.yml"
+        - ".github/workflows/*.yaml"
+    patterns:
+      - pattern: "uses: $ACTION"
+      - metavariable-regex:
+          metavariable: $ACTION
+          regex: "^(?!\\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2$)[^@]+@(?!([a-fA-F0-9]{40})(\\s*#.*)?$).+$"

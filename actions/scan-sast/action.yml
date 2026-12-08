@@ -1,0 +1,113 @@
+name: "MetaRang SAST Scanner (Semgrep + SARIF)"
+description: "Runs Semgrep SAST with OWASP + MetaRang custom rules and uploads SARIF"
+inputs:
+  custom_rules_path:
+    description: "Path to semgrep-custom-rules.yml"
+    required: true
+runs:
+  using: "composite"
+  steps:
+    - name: Install Semgrep
+      shell: bash
+      run: pip install --quiet semgrep
+
+    - name: Execute Semgrep Scan
+      id: semgrep
+      shell: bash
+      continue-on-error: true
+      run: |
+        set +e
+        semgrep scan \
+          --config p/owasp-top-ten \
+          --config p/golang \
+          --config p/typescript \
+          --config p/nextjs \
+          --config p/php \
+          --config p/csharp \
+          --config p/secrets \
+          --config "${{ inputs.custom_rules_path }}" \
+          --severity ERROR \
+          --severity WARNING \
+          --sarif --output semgrep-results.sarif \
+          --error
+        EXIT_CODE=$?
+        set -e
+        echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+        exit $EXIT_CODE
+
+    - name: Publish Readable Findings Report
+      if: always() && hashFiles('semgrep-results.sarif') != ''
+      shell: bash
+      run: |
+        python3 - << 'EOF'
+        import json, os
+
+        def esc_msg(s):
+            return str(s).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+        def esc_prop(s):
+            return esc_msg(s).replace(":", "%3A").replace(",", "%2C")
+
+        with open("semgrep-results.sarif", "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        findings = []
+        for run in data.get("runs", []):
+            for res in run.get("results", []):
+                rule_id = res.get("ruleId", "unknown-rule")
+                level = res.get("level", "warning").upper()
+                severity = "HIGH / ERROR" if level == "ERROR" else "MEDIUM / WARNING"
+                msg = res.get("message", {}).get("text", "").replace("\n", " ").strip()
+                locs = res.get("locations", [])
+                if locs:
+                    phys = locs[0].get("physicalLocation", {})
+                    uri = phys.get("artifactLocation", {}).get("uri", "unknown")
+                    region = phys.get("region", {})
+                    start_line = region.get("startLine", 1)
+                    end_line = region.get("endLine", start_line)
+                else:
+                    uri, start_line, end_line = "unknown", 1, 1
+                findings.append((severity, uri, start_line, end_line, rule_id, msg))
+
+        if not findings:
+            print("No Semgrep findings detected.")
+            raise SystemExit(0)
+
+        print(f"\n=== Semgrep Detailed Findings ({len(findings)}) ===")
+        summary_lines = [
+            f"### 🛡️ Semgrep SAST Findings ({len(findings)} Blocking Issues)",
+            "",
+            "| # | Severity | File & Line | Rule ID | Description |",
+            "|---|---|---|---|---|"
+        ]
+
+        for idx, (sev, uri, s_line, e_line, rule_id, msg) in enumerate(findings, 1):
+            print(f"{idx}. [{sev}] {uri}:{s_line} ({rule_id}) -> {msg}")
+            print(f"::error file={esc_prop(uri)},line={s_line},endLine={e_line},title={esc_prop(f'Semgrep ({rule_id})')}::{esc_msg(msg)}")
+            safe_msg = msg.replace("|", "\\|")
+            summary_lines.append(f"| {idx} | `{sev}` | `{uri}:{s_line}` | `{rule_id}` | {safe_msg} |")
+
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as sf:
+                sf.write("\n".join(summary_lines) + "\n\n")
+        EOF
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: always() && hashFiles('semgrep-results.sarif') != ''
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      continue-on-error: true
+      with:
+        sarif_file: semgrep-results.sarif
+        category: metarang-semgrep-sast
+
+    - name: Enforce Blocking Policy on Semgrep Findings
+      if: steps.semgrep.outcome == 'failure'
+      shell: bash
+      run: |
+        if [ "${{ steps.semgrep.outputs.exit_code }}" = "1" ]; then
+          echo "::error::Semgrep detected CRITICAL, HIGH, or MEDIUM security findings. Merge is blocked."
+        else
+          echo "::error::Semgrep failed with configuration/scanner error (exit code ${{ steps.semgrep.outputs.exit_code }}). Check Execute Semgrep Scan logs."
+        fi
+        exit 1
