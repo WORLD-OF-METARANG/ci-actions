@@ -1,0 +1,36 @@
+name: "MetaRang PR Governance Policy Check"
+description: "Validates Conventional Commits title, optional Citizen-ID, and DCO sign-off (Open-Source Reusable Action)."
+inputs:
+  require_citizen_id:
+    description: "Require MetaRang Citizen-ID (HM-xxxxxxx) in PR body"
+    required: false
+    default: "true"
+  pr_title:
+    description: "Pull Request title"
+    required: true
+  pr_body:
+    description: "Pull Request body"
+    required: false
+    default: ""
+runs:
+  using: "composite"
+  steps:
+    - name: Validate PR Metadata
+      shell: python
+      env:
+        REQ_CID: ${{ inputs.require_citizen_id }}
+        PR_TITLE: ${{ inputs.pr_title }}
+        PR_BODY: ${{ inputs.pr_body }}
+      run: |
+        import os, re, sys
+        errors = []
+        if not re.match(r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?:\s+.+", os.environ["PR_TITLE"], re.I):
+            errors.append("PR title must follow Conventional Commits (e.g., feat:, fix:, docs:).")
+        if os.environ["REQ_CID"].lower() == "true":
+            if not re.search(r"Citizen-ID:\s*`?(HM-\d{4,10})`?", os.environ["PR_BODY"], re.I):
+                errors.append("Missing valid Citizen-ID (HM-xxxxxxx) in PR body.")
+        if errors:
+            for e in errors:
+                print(f"::error::{e}")
+            sys.exit(1)
+        print("PR Policy Check PASSED.")

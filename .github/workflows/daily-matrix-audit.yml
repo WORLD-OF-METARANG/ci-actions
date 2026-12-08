@@ -1,0 +1,125 @@
+name: "Daily Org CI Matrix Audit, Retry & Auto-Issue"
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  audit-and-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Scan 29+ Repos, Retry Failed Runs Once, Archive & Open Issues
+        env:
+          ORG_AUDIT_TOKEN: ${{ secrets.ORG_AUDIT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import base64, datetime, json, os, time
+          from pathlib import Path
+          import requests
+
+          ORG = "WORLD-OF-METARANG"
+          s = requests.Session()
+          s.headers.update({
+              "Authorization": f"Bearer {os.environ['ORG_AUDIT_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+          })
+
+          now = datetime.datetime.now(datetime.timezone.utc)
+          iso_year, iso_week, _ = now.isocalendar()
+          archive_dir = Path(f"archives/{now:%Y}/{now:%m}/W{iso_week:02d}/{now:%d}")
+          archive_dir.mkdir(parents=True, exist_ok=True)
+
+          repos = sorted(
+              s.get(f"https://api.github.com/orgs/{ORG}/repos?per_page=100", timeout=25).json(),
+              key=lambda r: r["name"].lower(),
+          )
+
+          rows = []
+          for r in repos:
+              name = r["name"]
+              if r.get("archived") or name in {".github", "ci-actions"}:
+                  continue
+
+              wf_res = s.get(f"https://api.github.com/repos/{ORG}/{name}/contents/.github/workflows/metarang-core.yml", timeout=15)
+              if wf_res.status_code != 200:
+                  version, compliance = "None", "Missing"
+              else:
+                  txt = base64.b64decode(wf_res.json()["content"]).decode("utf-8", errors="replace")
+                  if "WORLD-OF-METARANG/ci-actions/" in txt and "@v2" in txt:
+                      version, compliance = "ci-actions@v2", "Up-to-Date"
+                  else:
+                      version, compliance = "Legacy (.github@main)", "Outdated"
+
+              runs = s.get(f"https://api.github.com/repos/{ORG}/{name}/actions/runs?per_page=1", timeout=15).json().get("workflow_runs", [])
+              last_status, run_url, retried = "No Runs", "-", False
+              if runs:
+                  run = runs[0]
+                  last_status = run.get("conclusion") or run.get("status") or "unknown"
+                  run_url = run.get("html_url", "-")
+                  if last_status == "failure":
+                      # Retry once before declaring persistent failure
+                      rerun = s.post(f"https://api.github.com/repos/{ORG}/{name}/actions/runs/{run['id']}/rerun-failed-jobs", timeout=15)
+                      if rerun.status_code in (201, 202):
+                          retried = True
+                          time.sleep(20)
+                          chk = s.get(f"https://api.github.com/repos/{ORG}/{name}/actions/runs/{run['id']}", timeout=15).json()
+                          last_status = chk.get("conclusion") or chk.get("status") or "failure"
+
+                      if last_status == "failure":
+                          # Open automated issue if not already open for this run
+                          issue_title = f"[CI-ALERT] Persistent Workflow Failure on {name} (Run #{run['run_number']})"
+                          open_issues = s.get(f"https://api.github.com/repos/{ORG}/{name}/issues?state=open&per_page=30", timeout=15).json()
+                          if isinstance(open_issues, list) and not any(i.get("title") == issue_title for i in open_issues):
+                              s.post(
+                                  f"https://api.github.com/repos/{ORG}/{name}/issues",
+                                  json={
+                                      "title": issue_title,
+                                      "body": f"Automated Daily CI Matrix detected a persistent failure even after automatic retry.\n\n- **Workflow:** `{run.get('name')}`\n- **Run URL:** {run_url}\n- **Detected At (UTC):** `{now.isoformat()}`",
+                                      "labels": ["ci-alert", "bug", "high"],
+                                  },
+                                  timeout=15,
+                              )
+
+              rows.append({
+                  "repo": name,
+                  "version": version,
+                  "compliance": compliance,
+                  "last_status": last_status,
+                  "retried": retried,
+                  "run_url": run_url,
+              })
+
+          md_lines = [
+              f"# WORLD-OF-METARANG — Live CI Actions Matrix ({now:%Y-%m-%d %H:%M UTC})",
+              "",
+              "| Repository | Engine Version | Compliance | Last Run | Retried |",
+              "| :--- | :---: | :---: | :---: | :---: |",
+          ]
+          for x in rows:
+              link = f"[{x['last_status']}]({x['run_url']})" if x["run_url"] != "-" else x["last_status"]
+              md_lines.append(f"| `{x['repo']}` | `{x['version']}` | **{x['compliance']}** | {link} | {'Yes' if x['retried'] else 'No'} |")
+
+          md_text = "\n".join(md_lines) + "\n"
+          Path("CATALOG.md").write_text(md_text, encoding="utf-8")
+          (archive_dir / "ci-matrix.md").write_text(md_text, encoding="utf-8")
+          (archive_dir / "ci-matrix.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+          print(f"Audited {len(rows)} repositories and archived to {archive_dir}")
+          PY
+      - name: Commit Updated Matrix & Archive
+        run: |
+          git config user.name "MetaRang CI Matrix Bot"
+          git config user.email "bot@metarang.com"
+          git add CATALOG.md archives/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(matrix): daily CI matrix report & archive [skip ci]"
+            git push origin main
+          fi
