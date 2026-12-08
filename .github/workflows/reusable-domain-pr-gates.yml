@@ -1,0 +1,240 @@
+name: "MetaRang Core: Domain-Specific PR Gates (3D V5.0 & UI/UX Guard)"
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+jobs:
+  detect-domain:
+    runs-on: ubuntu-latest
+    outputs:
+      is_3d_repo: ${{ steps.scan.outputs.is_3d_repo }}
+      is_ui_ux_repo: ${{ steps.scan.outputs.is_ui_ux_repo }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - id: scan
+        shell: bash
+        run: |
+          echo "is_3d_repo=$( [ -f scripts/analyze_3d_model.py ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+          echo "is_ui_ux_repo=$( [ -d 00-design-system ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
+
+  gate-3d-v5-analysis:
+    needs: detect-domain
+    if: needs.detect-domain.outputs.is_3d_repo == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (with Git LFS)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --no-cache-dir -r requirements.txt
+      - name: Detect Dual-Track & Model Directory
+        id: detect
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          from pathlib import Path
+
+          pr_body = os.environ.get("PR_BODY", "") or ""
+          diff_out = subprocess.check_output(
+              ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
+              text=True,
+          ).splitlines()
+
+          roots = (
+              "01-investors-assets/",
+              "02-companies-holdings/",
+              "03-citizen-creations/",
+              "04-metarang-core-assets/",
+              "05-forked-developments/",
+          )
+          root_docs = {f"{r}README.md" for r in roots} | {f"{r}.gitkeep" for r in roots}
+          asset_files = [p for p in diff_out if p.startswith(roots) and p not in root_docs]
+
+          if not asset_files:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("skip_analysis=true\n")
+              sys.exit(0)
+
+          pattern = re.compile(r"^((?:01-investors-assets|02-companies-holdings|03-citizen-creations|04-metarang-core-assets|05-forked-developments)/[^/]+/[^/]+/[^/]+)/")
+          dirs = sorted({pattern.match(p).group(1) for p in asset_files if pattern.match(p)})
+          if not dirs:
+              print("::error::3D asset files must be inside <root>/<owner_id>/<model_slug>/<version>/")
+              sys.exit(1)
+
+          model_dir = dirs[0]
+          m_issue = re.search(r"(?:closes|fixes|resolves)\s+#(\d+)", pr_body, flags=re.IGNORECASE)
+          if m_issue:
+              track, issue_num = "issue-backed", m_issue.group(1)
+          elif (Path(model_dir) / "derivative-config.json").exists():
+              track, issue_num = "self-initiated", ""
+          else:
+              print("::error::PR must link an Issue ('Closes #<N>') OR include 'derivative-config.json'.")
+              sys.exit(1)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"skip_analysis=false\ntrack={track}\nissue_number={issue_num}\nmodel_dir={model_dir}\n")
+          PY
+      - name: Run V5.0 Plugin-Based 3D Analysis
+        if: steps.detect.outputs.skip_analysis != 'true'
+        id: analyze
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          METARANG_IDENTITY_API_URL: ${{ vars.METARANG_IDENTITY_API_URL }}
+        run: |
+          CMD=(python3 scripts/analyze_3d_model.py
+            --model-dir "${{ steps.detect.outputs.model_dir }}"
+            --track "${{ steps.detect.outputs.track }}"
+            --pr-number "${{ github.event.pull_request.number }}"
+            --github-actor "${{ github.actor }}"
+            --report-out analysis-report.md)
+          if [ -n "${{ steps.detect.outputs.issue_number }}" ]; then
+            CMD+=(--issue-url "https://github.com/${{ github.repository }}/issues/${{ steps.detect.outputs.issue_number }}")
+          fi
+          "${CMD[@]}"
+      - name: Post Analysis Report Comment on PR
+        if: always() && steps.detect.outputs.skip_analysis != 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('analysis-report.md')) return;
+            const body = '<!-- METARANG-3D-ANALYSIS-REPORT -->\n' + fs.readFileSync('analysis-report.md', 'utf8');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes('<!-- METARANG-3D-ANALYSIS-REPORT -->'));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
+            }
+      - name: Enforce Zero-Override Gate
+        if: steps.detect.outputs.skip_analysis != 'true' && steps.analyze.outcome != 'success'
+        run: |
+          echo "::error::V5.0 3D Model Analysis FAILED! Merge is blocked under Zero-Override policy."
+          exit 1
+
+  gate-ui-ux-guard:
+    needs: detect-domain
+    if: needs.detect-domain.outputs.is_ui_ux_repo == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run UI/UX Structure, Naming, LFS & Figma Guard
+        shell: python
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_ACTOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          import os, re, json, subprocess
+
+          base_ref = os.environ["BASE_REF"]
+          pr_body = os.environ["PR_BODY"] or ""
+          is_bot_scaffold = os.environ["PR_ACTOR"] == "github-actions[bot]" and os.environ["PR_HEAD_REF"].startswith("chore/issue-")
+          subprocess.run(["git", "fetch", "origin", "main"], check=True)
+
+          main_files = set(subprocess.check_output(["git", "ls-tree", "-r", "--name-only", base_ref], text=True).splitlines())
+          existing_dirs = {"/".join(p.split("/")[:i]) for p in main_files for i in range(1, len(p.split("/")))}
+          diff_lines = subprocess.check_output(["git", "diff", "--name-status", f"{base_ref}...HEAD"], text=True).splitlines()
+
+          errors = []
+          design_roots = ("01-external-index/", "02-internal-index/", "03-3d-environments/")
+          system_exempt = (".github/", "05-contributors/", "00-design-system/tokens/", ".gitattributes")
+          allowed_names = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "CODEOWNERS", "PULL_REQUEST_TEMPLATE.md", "ISSUE-STANDARD.md", "TEMPLATE-contributor.json", ".gitkeep", ".gitattributes"}
+          allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".json", ".glb", ".fbx", ".md"}
+          touches_design = False
+
+          for line in diff_lines:
+              if not line.strip():
+                  continue
+              parts = line.split("\t")
+              status, filepath = parts[0], parts[-1]
+              old_path = parts[1] if len(parts) > 2 else filepath
+
+              if is_bot_scaffold:
+                  if not (filepath.startswith(design_roots) and filepath.endswith("/README.md")):
+                      errors.append((f"Bot scaffold PR touched unauthorized file: `{filepath}`.", f"پول‌ریکویست ربات قصد تغییر فایل غیرمجاز `{filepath}` را داشت."))
+                  continue
+
+              if status.startswith("D") and old_path.startswith(design_roots):
+                  errors.append((f"Deleting existing design file is forbidden: `{old_path}`.", f"حذف فایل طراحی‌شده قبلی مجاز نیست: `{old_path}`."))
+                  continue
+
+              if filepath.startswith(design_roots) or filepath.startswith("00-design-system/"):
+                  touches_design = True
+              if status.startswith("D") or not os.path.exists(filepath):
+                  continue
+
+              if filepath.endswith(".json"):
+                  try:
+                      json.load(open(filepath, encoding="utf-8"))
+                  except Exception as e:
+                      errors.append((f"Invalid JSON in `{filepath}`: {e}", f"ساختار JSON در `{filepath}` نامعتبر است: {e}"))
+
+              if filepath.startswith(system_exempt):
+                  continue
+
+              parent_dir = os.path.dirname(filepath)
+              if filepath.startswith(design_roots):
+                  if parent_dir not in existing_dirs:
+                      errors.append((f"Creating new directory in PR is forbidden: `{parent_dir}`.", f"ساخت دایرکتوری جدید در PR مجاز نیست: `{parent_dir}`."))
+                  elif f"{parent_dir}/README.md" not in main_files:
+                      errors.append((f"Missing approved `README.md` in `{parent_dir}`.", f"دایرکتوری `{parent_dir}` فاقد `README.md` تاییدشده در `main` است."))
+
+              fname = os.path.basename(filepath)
+              if fname not in allowed_names and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", fname):
+                  errors.append((f"Invalid filename `{filepath}` (use lowercase kebab-case).", f"نام فایل `{filepath}` استاندارد نیست (فقط حروف کوچک انگلیسی و خط تیره)."))
+
+              _, ext = os.path.splitext(fname.lower())
+              if filepath.startswith(design_roots) and ext not in allowed_exts:
+                  errors.append((f"Unsupported format `{ext}` in `{filepath}`.", f"فرمت `{ext}` در `{filepath}` مجاز نیست."))
+
+          if not re.search(r"\b(closes|fixes|resolves|refs)\s+#\d+\b", pr_body, re.I):
+              errors.append(("PR must reference a linked Issue (`Closes #N`).", "در توضیحات PR باید شماره ایشو مرتبط ذکر شود (`Closes #N`)."))
+          if touches_design and not is_bot_scaffold and not re.search(r"https?://(www\.)?figma\.com/(file|design|proto|board)/[^\s)]+", pr_body, re.I):
+              errors.append(("A valid Figma URL is mandatory for UI/UX submissions.", "درج لینک معتبر Figma در توضیحات PR برای طرح‌های رابط کاربری اجباری است."))
+
+          json.dump({"ok": len(errors) == 0, "errors": errors}, open("guard_report.json", "w", encoding="utf-8"), ensure_ascii=False)
+          if errors:
+              raise SystemExit(1)
+      - name: Post UI/UX Guard Report
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('guard_report.json')) return;
+            const rep = JSON.parse(fs.readFileSync('guard_report.json', 'utf8'));
+            const marker = '<!-- pr-gatekeeper-report -->';
+            const body = rep.ok
+              ? `${marker}\n### ✅ UI/UX Quality Gate Passed | تمامی چک‌های استاندارد پاس شدند\nWaiting for approval from @WORLD-OF-METARANG/ui-ux-manager.`
+              : `${marker}\n### ❌ UI/UX PR Blocked | مرج مسدود شد\n\n` + rep.errors.map((e, i) => `${i + 1}. ${e[0]} / ${e[1]}`).join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body });
+            }
