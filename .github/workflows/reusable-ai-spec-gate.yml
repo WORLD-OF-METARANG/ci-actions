@@ -11,6 +11,10 @@ on:
         required: false
         type: string
         default: ""
+      linked_issue_repo:
+        required: false
+        type: string
+        default: ""
       task_uid:
         required: false
         type: string
@@ -37,6 +41,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IS_HUB_TRACKED: ${{ inputs.is_hub_tracked }}
           LINKED_ISSUE: ${{ inputs.linked_issue_number }}
+          LINKED_ISSUE_REPO: ${{ inputs.linked_issue_repo }}
           TASK_UID: ${{ inputs.task_uid }}
           CITIZEN_ID: ${{ inputs.citizen_id }}
         with:
@@ -60,16 +65,43 @@ jobs:
             }
 
             let issueText = "No linked issue provided; verify code quality, security, and PR description consistency.";
-            if (process.env.LINKED_ISSUE) {
-              try {
-                const { data: issue } = await github.rest.issues.get({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: Number(process.env.LINKED_ISSUE)
-                });
-                issueText = `Issue #${issue.number}: ${issue.title}\n\n${issue.body || ""}`;
-              } catch (e) {
-                core.warning(`Failed fetching linked issue: ${e.message}`);
+            let linkedNum = process.env.LINKED_ISSUE || "";
+            let linkedRepo = process.env.LINKED_ISSUE_REPO || "";
+            if (!linkedRepo) {
+              const mCross = (pr.body || "").match(/(?:Closes|Fixes|Resolves)\s+(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)/i);
+              if (mCross) {
+                linkedRepo = mCross[1] || context.repo.repo;
+                if (!linkedNum) linkedNum = mCross[2];
+              } else {
+                linkedRepo = context.repo.repo;
+              }
+            }
+            if (linkedNum) {
+              if (linkedRepo === context.repo.repo) {
+                try {
+                  const { data: issue } = await github.rest.issues.get({
+                    owner: context.repo.owner,
+                    repo: linkedRepo,
+                    issue_number: Number(linkedNum)
+                  });
+                  issueText = `Issue ${linkedRepo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`;
+                } catch (e) {
+                  core.warning(`Failed fetching linked local issue: ${e.message}`);
+                }
+              } else {
+                try {
+                  const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${linkedRepo}/issues/${linkedNum}`, {
+                    headers: { "Accept": "application/vnd.github+json", "User-Agent": "WORLD-OF-METARANG-AI-Spec-Gate" }
+                  });
+                  if (resp.ok) {
+                    const issue = await resp.json();
+                    issueText = `Issue ${linkedRepo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`;
+                  } else {
+                    core.warning(`Failed fetching cross-repo issue ${linkedRepo}#${linkedNum}: HTTP ${resp.status}`);
+                  }
+                } catch (e) {
+                  core.warning(`Error fetching cross-repo issue ${linkedRepo}#${linkedNum}: ${e.message}`);
+                }
               }
             }
 

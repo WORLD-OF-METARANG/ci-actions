@@ -77,9 +77,9 @@ jobs:
               sys.exit(1)
 
           model_dir = dirs[0]
-          m_issue = re.search(r"(?:closes|fixes|resolves)\s+#(\d+)", pr_body, flags=re.IGNORECASE)
+          m_issue = re.search(r"(?:closes|fixes|resolves)\s+(?:(?:WORLD-OF-METARANG/)?([a-z0-9._-]+))?#(\d+)", pr_body, flags=re.IGNORECASE)
           if m_issue:
-              track, issue_num = "issue-backed", m_issue.group(1)
+              track, issue_num = "issue-backed", m_issue.group(2)
           elif (Path(model_dir) / "derivative-config.json").exists():
               track, issue_num = "self-initiated", ""
           else:
@@ -209,7 +209,7 @@ jobs:
               if filepath.startswith(design_roots) and ext not in allowed_exts:
                   errors.append((f"Unsupported format `{ext}` in `{filepath}`.", f"فرمت `{ext}` در `{filepath}` مجاز نیست."))
 
-          if not re.search(r"\b(closes|fixes|resolves|refs)\s+#\d+\b", pr_body, re.I):
+          if not re.search(r"\b(closes|fixes|resolves|refs)\s+(?:(?:WORLD-OF-METARANG/)?[a-z0-9._-]+)?#\d+\b", pr_body, re.I):
               errors.append(("PR must reference a linked Issue (`Closes #N`).", "در توضیحات PR باید شماره ایشو مرتبط ذکر شود (`Closes #N`)."))
           if touches_design and not is_bot_scaffold and not re.search(r"https?://(www\.)?figma\.com/(file|design|proto|board)/[^\s)]+", pr_body, re.I):
               errors.append(("A valid Figma URL is mandatory for UI/UX submissions.", "درج لینک معتبر Figma در توضیحات PR برای طرح‌های رابط کاربری اجباری است."))

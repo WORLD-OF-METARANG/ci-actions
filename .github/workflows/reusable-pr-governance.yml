@@ -15,6 +15,9 @@ on:
       linked_issue_number:
         description: "Linked issue number"
         value: ${{ jobs.governance-gate.outputs.linked_issue_number }}
+      linked_issue_repo:
+        description: "Linked issue repository name"
+        value: ${{ jobs.governance-gate.outputs.linked_issue_repo }}
 
 jobs:
   governance-gate:
@@ -27,6 +30,7 @@ jobs:
       task_uid: ${{ steps.check.outputs.task_uid }}
       citizen_id: ${{ steps.check.outputs.citizen_id }}
       linked_issue_number: ${{ steps.check.outputs.linked_issue_number }}
+      linked_issue_repo: ${{ steps.check.outputs.linked_issue_repo }}
     steps:
       - name: Validate Conventional Title, Citizen-ID, DCO & Hub Metadata
         id: check
@@ -57,39 +61,60 @@ jobs:
               errors.push("**عنوان PR نامعتبر است (Conventional Commits):** عنوان باید با یکی از پیشوندهای `feat:`, `fix:`, `docs:`, `refactor:`, `chore:` آغاز شود.");
             }
 
-            // 2. Mandatory Citizen-ID check
-            const cidMatch = body.match(/Citizen-ID:\s*`?(HM-\d{4,10})`?/i);
+            // 2. Mandatory Citizen-ID check (supports plain, bold **Citizen-ID:**, and backticks)
+            const cidMatch = body.match(/\*?\*?Citizen-ID:?\*?\*?:?\s*`?(HM-\d{4,10})`?/i);
             const citizenId = cidMatch ? cidMatch[1].toUpperCase() : "";
             if (!citizenId || citizenId === "HM-0000000") {
               errors.push("**شناسه شهروندی (`Citizen-ID`) الزامی است:** لطفاً شناسه معتبر خود (مثال: `HM-2000001`) را در فرم PR وارد کنید.");
             }
 
-            // 3. Mandatory DCO & License Agreement checkboxes
-            const dcoChecked = /- \[x\]\s+\*\*DCO Sign-Off/i.test(body);
-            const licChecked = /- \[x\]\s+\*\*License Agreement/i.test(body);
+            // 3. Mandatory DCO & License Agreement checkboxes (must be consciously checked by author)
+            const dcoChecked = /- \[x\]\s+(?:\*\*)?DCO Sign-Off/i.test(body);
+            const licChecked = /- \[x\]\s+(?:\*\*)?License Agreement/i.test(body);
             if (!dcoChecked || !licChecked) {
               errors.push("**تعهدنامه DCO و لایسنس الزامی است:** هر دو چک‌باکس `DCO Sign-Off` و `License Agreement` باید با `[x]` تأیید شوند.");
             }
 
-            // 4. Extract Task-UID and Linked Issue
-            const uidMatch = body.match(/Task-UID:\s*`?([A-Z0-9-]+)`?/i);
-            const taskUid = (uidMatch && uidMatch[1] !== "TASK-UID-HERE") ? uidMatch[1].toUpperCase() : "";
-            const issueMatch = body.match(/(?:Closes|Fixes|Resolves)\s+#(\d+)/i);
-            const issueNum = issueMatch ? issueMatch[1] : "";
+            // 4. Extract Task-UID and Linked Issue (same-repo #N OR cross-repo WORLD-OF-METARANG/task-hub#N)
+            const uidMatch = body.match(/\*?\*?Task-UID:?\*?\*?:?\s*`?([A-Z0-9-]+)`?/i);
+            const taskUid = (uidMatch && uidMatch[1].toUpperCase() !== "TASK-UID-HERE") ? uidMatch[1].toUpperCase() : "";
+            const issueMatch = body.match(/(?:Closes|Fixes|Resolves)\s+(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)/i);
+            const issueRepo = (issueMatch && issueMatch[1]) ? issueMatch[1] : context.repo.repo;
+            const issueNum = issueMatch ? issueMatch[2] : "";
 
             let isHubTracked = false;
             if (issueNum) {
-              try {
-                const { data: issue } = await github.rest.issues.get({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: Number(issueNum)
-                });
-                if ((issue.body || "").includes("METARANG-HUB-META") || (issue.body || "").includes("METARANG-TASK-META")) {
-                  isHubTracked = true;
+              let issueBody = "";
+              if (issueRepo === context.repo.repo) {
+                try {
+                  const { data: issue } = await github.rest.issues.get({
+                    owner: context.repo.owner,
+                    repo: issueRepo,
+                    issue_number: Number(issueNum)
+                  });
+                  issueBody = issue.body || "";
+                } catch (e) {
+                  core.warning(`Could not fetch local issue #${issueNum}: ${e.message}`);
                 }
-              } catch (e) {
-                core.warning(`Could not fetch linked issue #${issueNum}: ${e.message}`);
+              } else {
+                // Public cross-repo fallback (repo-scoped GITHUB_TOKEN cannot read other org repos)
+                try {
+                  const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${issueRepo}/issues/${issueNum}`, {
+                    headers: { "Accept": "application/vnd.github+json", "User-Agent": "WORLD-OF-METARANG-Governance-Gate" }
+                  });
+                  if (resp.ok) {
+                    const issue = await resp.json();
+                    issueBody = issue.body || "";
+                  } else {
+                    core.warning(`Could not fetch cross-repo issue ${issueRepo}#${issueNum}: HTTP ${resp.status}`);
+                  }
+                } catch (e) {
+                  core.warning(`Error fetching cross-repo issue ${issueRepo}#${issueNum}: ${e.message}`);
+                }
+              }
+
+              if (issueBody.includes("METARANG-HUB-META") || issueBody.includes("METARANG-TASK-META") || issueRepo === "task-hub") {
+                isHubTracked = true;
               }
             }
 
@@ -97,6 +122,7 @@ jobs:
             core.setOutput("task_uid", taskUid);
             core.setOutput("citizen_id", citizenId);
             core.setOutput("linked_issue_number", issueNum);
+            core.setOutput("linked_issue_repo", issueNum ? issueRepo : "");
 
             if (errors.length > 0) {
               const msg = [

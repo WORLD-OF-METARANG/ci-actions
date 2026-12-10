@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0.0",
+  "mode": "hybrid-org-inheritance",
+  "legal_header": "templates/pr/_legal-header.md",
+  "legal_footer": "templates/pr/_legal-footer.md",
+  "domain_overrides": {
+    "assets-3d-models": {
+      "source": "templates/pr/assets-3d-models.md",
+      "target_path": ".github/PULL_REQUEST_TEMPLATE.md"
+    },
+    "ui-ux": {
+      "source": "templates/pr/ui-ux.md",
+      "target_path": ".github/PULL_REQUEST_TEMPLATE.md"
+    }
+  }
+}
