@@ -90,46 +90,96 @@ jobs:
                 }
               } else {
                 try {
-                  const candidateModels = [...new Set(["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"])];
-                  const transientStatuses = new Set([429, 500, 502, 503, 504]);
-                  let resp = null;
-                  let usedModel = candidateModels[0];
-                  let lastErr = "";
-                  for (const model of candidateModels) {
-                    for (let attempt = 1; attempt <= 2; attempt++) {
-                      usedModel = model;
-                      try {
-                        resp = await fetch(
-                          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`,
-                          {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              contents: [{ parts: [{ text: prompt }] }],
-                              generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
-                            })
-                          }
-                        );
-                        if (resp.ok) break;
-                        lastErr = `(${model} HTTP ${resp.status}): ${(await resp.text()).slice(0, 300)}`;
-                        if (!transientStatuses.has(resp.status)) {
-                          core.warning(`Gemini non-retryable error ${lastErr}`);
-                          break;
-                        }
-                        core.warning(`Gemini transient error attempt ${attempt}/2 ${lastErr}`);
-                      } catch (e) {
-                        lastErr = `(${model} network): ${e.message}`;
-                        core.warning(`Gemini network error attempt ${attempt}/2 ${lastErr}`);
-                      }
-                      await new Promise(r => setTimeout(r, attempt * 4000));
+                  const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${linkedRepo}/issues/${linkedNum}`, {
+                    headers: { "Accept": "application/vnd.github+json", "User-Agent": "WORLD-OF-METARANG-AI-Spec-Gate" }
+                  });
+                  if (resp.ok) {
+                    const issue = await resp.json();
+                    issueText = `Issue ${linkedRepo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`;
+                  } else {
+                    core.warning(`Failed fetching cross-repo issue ${linkedRepo}#${linkedNum}: HTTP ${resp.status}`);
+                  }
+                } catch (e) {
+                  core.warning(`Error fetching cross-repo issue ${linkedRepo}#${linkedNum}: ${e.message}`);
+                }
+              }
+            }
+
+            // Fetch PR changed files & truncated patch (max 35KB for fast accurate LLM review)
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100
+            });
+            let diffSummary = files.map(f =>
+              `FILE: ${f.filename} (${f.status}, +${f.additions}/-${f.deletions})\n${(f.patch || "").slice(0, 2500)}`
+            ).join("\n---\n").slice(0, 35000);
+
+            const prompt = `You are the Principal Automated Reviewer for WORLD-OF-METARANG (MetaRang Open-Source Metaverse).
+            Evaluate this Pull Request strictly against the linked Issue requirements (especially MANDATORY fields and Acceptance Criteria).
+
+            Return ONLY valid JSON with this exact schema:
+            {
+              "passed_mandatory_gate": true or false,
+              "quality_score_0_100": integer 0-100,
+              "kpi_docs_0_100": integer 0-100,
+              "missing_mandatory_items": ["list of unfulfilled mandatory requirements, empty if passed"],
+              "strengths": ["concise technical strengths"],
+              "recommendations": ["concise actionable improvements"],
+              "summary_fa": "خلاصه تحلیلی تخصصی به زبان فارسی برای ثبت در کارنامه رزومه مجری"
+            }
+
+            --- LINKED ISSUE ---
+            ${issueText.slice(0, 12000)}
+
+            --- PR TITLE & DESCRIPTION ---
+            ${pr.title}
+            ${(pr.body || "").slice(0, 4000)}
+
+            --- PR DIFF ---
+            ${diffSummary}`;
+
+            const candidateModels = [...new Set(["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"])];
+            const transientStatuses = new Set([429, 500, 502, 503, 504]);
+            let resp = null;
+            let usedModel = candidateModels[0];
+            let lastErr = "";
+            for (const model of candidateModels) {
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                usedModel = model;
+                try {
+                  resp = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+                    {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }],
+                        generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+                      })
                     }
-                    if (resp && resp.ok) break;
+                  );
+                  if (resp.ok) break;
+                  lastErr = `(${model} HTTP ${resp.status}): ${(await resp.text()).slice(0, 300)}`;
+                  if (!transientStatuses.has(resp.status)) {
+                    core.warning(`Gemini non-retryable error ${lastErr}`);
+                    break;
                   }
-                  if (!resp || !resp.ok) {
-                    core.setFailed(`Gemini API Error after retries/fallback: ${lastErr}`);
-                    return;
-                  }
-                  core.info(`Gemini AI Spec Gate succeeded with model: ${usedModel}`);
+                  core.warning(`Gemini transient error attempt ${attempt}/2 ${lastErr}`);
+                } catch (e) {
+                  lastErr = `(${model} network): ${e.message}`;
+                  core.warning(`Gemini network error attempt ${attempt}/2 ${lastErr}`);
+                }
+                await new Promise(r => setTimeout(r, attempt * 4000));
+              }
+              if (resp && resp.ok) break;
+            }
+            if (!resp || !resp.ok) {
+              core.setFailed(`Gemini API Error after retries/fallback: ${lastErr}`);
+              return;
+            }
+            core.info(`Gemini AI Spec Gate succeeded with model: ${usedModel}`);
 
             const data = await resp.json();
             const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
