@@ -1,0 +1,152 @@
+name: MetaRang Reusable Security Gate
+
+on:
+  workflow_call:
+    inputs:
+      enable_redteam:
+        description: "Run Context-Aware AI Red Team Agent when GEMINI_API_KEY is available"
+        type: boolean
+        required: false
+        default: true
+    secrets:
+      GEMINI_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  detect-stack:
+    runs-on: ubuntu-latest
+    outputs:
+      is_go: ${{ steps.stack.outputs.is_go }}
+      is_node: ${{ steps.stack.outputs.is_node }}
+      is_laravel: ${{ steps.stack.outputs.is_laravel }}
+      is_solidity: ${{ steps.stack.outputs.is_solidity }}
+      is_unity: ${{ steps.stack.outputs.is_unity }}
+      primary_stack: ${{ steps.stack.outputs.primary_stack }}
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout ci-actions engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Detect Project Stack
+        id: stack
+        uses: ./_ci_actions/actions/detect-stack
+
+  scan-secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repository (full history for PR diff)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Checkout ci-actions engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Run Gitleaks Secret Scan
+        uses: ./_ci_actions/actions/scan-secrets
+        with:
+          config_path: _ci_actions/configs/gitleaks.toml
+
+  scan-sast:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout ci-actions engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Run Semgrep SAST Scan
+        uses: ./_ci_actions/actions/scan-sast
+        with:
+          custom_rules_path: _ci_actions/configs/semgrep-custom-rules.yml
+
+  scan-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout ci-actions engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Run Trivy Dependency & Config Scan
+        uses: ./_ci_actions/actions/scan-deps
+
+  stack-security:
+    needs: detect-stack
+    if: needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout ci-actions engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Go Security Scan (gosec & govulncheck)
+        if: needs.detect-stack.outputs.is_go == 'true'
+        uses: ./_ci_actions/actions/stack-go
+      - name: Node Security Scan (npm audit & Trivy)
+        if: needs.detect-stack.outputs.is_node == 'true'
+        uses: ./_ci_actions/actions/stack-node
+      - name: Laravel Security Scan
+        if: needs.detect-stack.outputs.is_laravel == 'true'
+        uses: ./_ci_actions/actions/stack-laravel
+      - name: Solidity Security Scan (Slither)
+        if: needs.detect-stack.outputs.is_solidity == 'true'
+        uses: ./_ci_actions/actions/stack-solidity
+
+  ai-redteam:
+    needs: detect-stack
+    if: inputs.enable_redteam == true && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Gemini API Key availability
+        id: check_key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Checkout target repository
+        if: steps.check_key.outputs.has_key == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout ci-actions engine
+        if: steps.check_key.outputs.has_key == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Run Context-Aware AI Red Team Agent
+        if: steps.check_key.outputs.has_key == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        uses: ./_ci_actions/actions/agent-redteam
+        with:
+          gate_engine_path: _ci_actions
+          target_repo_path: .
+          primary_stack: ${{ needs.detect-stack.outputs.primary_stack || 'generic' }}
