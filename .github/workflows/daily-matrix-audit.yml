@@ -114,15 +114,35 @@ jobs:
           Path("CATALOG.md").write_text(md_text, encoding="utf-8")
           (archive_dir / "ci-matrix.md").write_text(md_text, encoding="utf-8")
           (archive_dir / "ci-matrix.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+          Path("/tmp/ci_matrix_catalog.md").write_text(md_text, encoding="utf-8")
+          tmp_arch = Path(f"/tmp/ci_matrix_archives/{now:%Y}/{now:%m}/W{iso_week:02d}/{now:%d}")
+          tmp_arch.mkdir(parents=True, exist_ok=True)
+          (tmp_arch / "ci-matrix.md").write_text(md_text, encoding="utf-8")
+          (tmp_arch / "ci-matrix.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
           print(f"Audited {len(rows)} repositories and archived to {archive_dir}")
           PY
-      - name: Commit Updated Matrix & Archive
+      - name: Publish Job Summary & Archive to Dedicated audit-matrix Branch
         run: |
+          if [ -f CATALOG.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat CATALOG.md >> "$GITHUB_STEP_SUMMARY"
+          fi
           git config user.name "MetaRang CI Matrix Bot"
-          git config user.email "bot@metarang.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin audit-matrix >/dev/null 2>&1; then
+            git fetch origin audit-matrix --depth=1
+            git checkout -B audit-matrix FETCH_HEAD
+            # Re-overlay freshly generated CATALOG.md & archives/ onto audit-matrix history
+            git checkout main -- .gitignore .gitattributes 2>/dev/null || true
+          else
+            git checkout -B audit-matrix
+          fi
+          mkdir -p archives
+          cp -f /tmp/ci_matrix_catalog.md CATALOG.md
+          cp -rf /tmp/ci_matrix_archives/* archives/
           git add CATALOG.md archives/
           if ! git diff --cached --quiet; then
             git commit -m "chore(matrix): daily CI matrix report & archive [skip ci]"
-            git pull --rebase origin main
-            git push origin main
+            git push origin audit-matrix
+          else
+            echo "Matrix unchanged; nothing to commit."
           fi
