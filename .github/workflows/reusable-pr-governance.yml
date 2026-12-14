@@ -21,6 +21,7 @@ on:
 
 jobs:
   governance-gate:
+    name: "Validate Conventional Title, Citizen-ID, DCO & Hub Metadata"
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
