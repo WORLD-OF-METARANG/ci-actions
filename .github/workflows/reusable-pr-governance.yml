@@ -21,6 +21,7 @@ on:
 
 jobs:
   governance-gate:
+    name: "Validate Conventional Title, Citizen-ID, DCO & Hub Metadata"
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -132,11 +133,19 @@ jobs:
                 "",
                 "> لطفاً توضیحات یا عنوان Pull Request را اصلاح کنید تا گیت به‌صورت خودکار مجدد اجرا شود."
               ].join("\n");
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number,
-                body: msg
-              });
-              core.setFailed("PR Governance Hard Gate failed. See PR comment for details.");
+              await core.summary.addRaw(msg + "\n").write();
+              for (const err of errors) {
+                core.error(err);
+              }
+              try {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  body: msg
+                });
+              } catch (commentErr) {
+                core.warning(`Fork PR read-only token detected (HTTP ${commentErr.status || "403"}): Governance report published to Job Summary & Annotations.`);
+              }
+              core.setFailed(`PR Governance Hard Gate failed: ${errors.join(" | ")}`);
             }

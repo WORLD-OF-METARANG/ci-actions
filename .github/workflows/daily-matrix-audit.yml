@@ -111,9 +111,6 @@ jobs:
               md_lines.append(f"| `{x['repo']}` | `{x['version']}` | **{x['compliance']}** | {link} | {'Yes' if x['retried'] else 'No'} |")
 
           md_text = "\n".join(md_lines) + "\n"
-          Path("CATALOG.md").write_text(md_text, encoding="utf-8")
-          (archive_dir / "ci-matrix.md").write_text(md_text, encoding="utf-8")
-          (archive_dir / "ci-matrix.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
           Path("/tmp/ci_matrix_catalog.md").write_text(md_text, encoding="utf-8")
           tmp_arch = Path(f"/tmp/ci_matrix_archives/{now:%Y}/{now:%m}/W{iso_week:02d}/{now:%d}")
           tmp_arch.mkdir(parents=True, exist_ok=True)
@@ -123,14 +120,14 @@ jobs:
           PY
       - name: Publish Job Summary & Archive to Dedicated audit-matrix Branch
         run: |
-          if [ -f CATALOG.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            cat CATALOG.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f /tmp/ci_matrix_catalog.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat /tmp/ci_matrix_catalog.md >> "$GITHUB_STEP_SUMMARY"
           fi
           git config user.name "MetaRang CI Matrix Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git ls-remote --exit-code --heads origin audit-matrix >/dev/null 2>&1; then
             git fetch origin audit-matrix --depth=1
-            git checkout -B audit-matrix FETCH_HEAD
+            git checkout -f -B audit-matrix FETCH_HEAD
             # Re-overlay freshly generated CATALOG.md & archives/ onto audit-matrix history
             git checkout main -- .gitignore .gitattributes 2>/dev/null || true
           else
