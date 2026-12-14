@@ -28,6 +28,7 @@ jobs:
           git tag -l "v[0-9]" "v[0-9][0-9]" | xargs -r git tag -d
           npx -y -p semantic-release -p @semantic-release/git -p @semantic-release/changelog -p @semantic-release/github semantic-release \
             --branches main \
+            --repository-url "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             --plugins @semantic-release/commit-analyzer,@semantic-release/release-notes-generator,@semantic-release/github
 
       - name: Sync Floating @v2 Tag on Verified ci-actions SemVer Release
