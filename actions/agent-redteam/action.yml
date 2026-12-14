@@ -13,11 +13,11 @@ inputs:
   primary_model:
     description: "Primary Gemini model"
     required: false
-    default: "gemini-2.5-flash"
+    default: "gemini-3.8-flash"
   fallback_model:
     description: "Fallback Gemini model when primary hits 429/quota"
     required: false
-    default: "gemini-2.5-pro"
+    default: "gemini-3.8-flash"
 runs:
   using: "composite"
   steps:
