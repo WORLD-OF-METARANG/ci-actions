@@ -56,7 +56,7 @@ runs:
         echo "cmd_flags=$FLAGS" >> "$GITHUB_OUTPUT"
 
     - name: Run Nuclei DAST
-      uses: projectdiscovery/nuclei-action@main
+      uses: projectdiscovery/nuclei-action@cc153d0541e1adf8a42bbe31c0a4fb2376147538 # v3.1.1
       with:
         target: ${{ inputs.staging_url }}
         flags: ${{ steps.flags.outputs.cmd_flags }}

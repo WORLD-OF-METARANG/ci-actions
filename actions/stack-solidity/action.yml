@@ -5,7 +5,7 @@ runs:
   steps:
     - name: Install Foundry
       if: hashFiles('foundry.toml') != ''
-      uses: foundry-rs/foundry-toolchain@v1
+      uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
 
     - name: Run Foundry Fuzz Tests
       if: hashFiles('foundry.toml') != ''

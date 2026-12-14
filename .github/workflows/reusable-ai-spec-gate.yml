@@ -25,7 +25,7 @@ on:
         default: ""
     secrets:
       GEMINI_API_KEY:
-        required: true
+        required: false
 
 jobs:
   gemini-spec-hard-gate:
@@ -60,6 +60,15 @@ jobs:
             const hasOverride = labels.includes("override:architect");
 
             if (!process.env.GEMINI_API_KEY) {
+              if (pr.head && pr.head.repo && pr.head.repo.fork) {
+                const msg = "Fork PR detected: GitHub suppresses secrets on untrusted fork pull_request events. Deterministic Zero-Override security gates remain active; Gemini AI Spec Gate deferred.";
+                core.notice(msg);
+                await core.summary
+                  .addHeading("🤖 Gemini AI Spec Gate — Fork PR (Deferred)", 3)
+                  .addRaw(msg)
+                  .write();
+                return;
+              }
               core.setFailed("Missing Organization Secret: GEMINI_API_KEY");
               return;
             }
