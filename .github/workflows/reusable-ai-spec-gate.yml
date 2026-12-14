@@ -231,5 +231,10 @@ jobs:
             }
 
             if (!review.passed_mandatory_gate && !hasOverride) {
-              core.setFailed("Gemini AI Spec Hard Gate blocked merge: mandatory task requirements are incomplete.");
+              const isStageCheckpoint = Boolean(pr.draft) && (pr.labels || []).some(l => (l.name || "").toLowerCase() === "review:stage");
+      if (isStageCheckpoint) {
+        core.notice("Stage Checkpoint Review (review:stage on Draft PR) posted successfully without blocking intermediate development.");
+      } else {
+        core.setFailed("Gemini AI Spec Hard Gate blocked merge: mandatory task requirements are incomplete.");
+      }
             }
