@@ -101,6 +101,52 @@ runs:
         sarif_file: semgrep-results.sarif
         category: metarang-semgrep-sast
 
+    - name: Audit New nosemgrep Suppressions in PR Diff
+      if: always() && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        python3 - << 'PYEOF'
+        import os, subprocess
+
+        base = os.environ.get('BASE_REF', 'main')
+        diff_proc = subprocess.run(['git', 'diff', '--unified=0', 'HEAD^1', 'HEAD'], text=True, capture_output=True)
+        if diff_proc.returncode != 0:
+            diff_proc = subprocess.run(['git', 'diff', '--unified=0', f'origin/{base}...HEAD'], text=True, capture_output=True)
+        if diff_proc.returncode != 0:
+            raise SystemExit(0)
+
+        added = []
+        cur_file = 'unknown'
+        for line in diff_proc.stdout.splitlines():
+            if line.startswith('+++ b/'):
+                cur_file = line[6:].strip()
+            elif line.startswith('+') and not line.startswith('+++'):
+                if 'nosemgrep' in line:
+                    added.append((cur_file, line[1:].strip()))
+
+        if not added:
+            raise SystemExit(0)
+
+        print(f'::warning title=nosemgrep Suppression Added::{len(added)} new nosemgrep annotation(s) detected in PR diff. Code Owner review required.')
+        lines = [
+            '### ⚠️ Security Audit Notice: New `nosemgrep` Suppression(s) Added in This PR',
+            '',
+            '| # | File | Added Line |',
+            '|---|---|---|'
+        ]
+        for idx, (f_path, code_line) in enumerate(added, 1):
+            safe_code = code_line.replace('|', '/').replace('`', "'")
+            lines.append(f'| {idx} | `{f_path}` | `{safe_code}` |')
+
+        nl = chr(10)
+        summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+        if summary_path:
+            with open(summary_path, 'a', encoding='utf-8') as sf:
+                sf.write(nl.join(lines) + nl + nl)
+        PYEOF
+
     - name: Enforce Blocking Policy on Semgrep Findings
       if: steps.semgrep.outcome == 'failure'
       shell: bash

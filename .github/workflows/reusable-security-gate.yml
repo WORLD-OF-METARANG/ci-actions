@@ -62,8 +62,10 @@ jobs:
   scan-sast:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout target repository
+      - name: Checkout target repository (full history for PR diff audit)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
       - name: Checkout ci-actions engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -150,3 +152,34 @@ jobs:
           gate_engine_path: _ci_actions
           target_repo_path: .
           primary_stack: ${{ needs.detect-stack.outputs.primary_stack || 'generic' }}
+
+  security-summary-gate:
+    if: always()
+    needs: [detect-stack, scan-secrets, scan-sast, scan-deps, stack-security, ai-redteam]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate Aggregate Security Gate Results
+        shell: bash
+        run: |
+          echo "detect-stack   : ${{ needs.detect-stack.result }}"
+          echo "scan-secrets   : ${{ needs.scan-secrets.result }}"
+          echo "scan-sast      : ${{ needs.scan-sast.result }}"
+          echo "scan-deps      : ${{ needs.scan-deps.result }}"
+          echo "stack-security : ${{ needs.stack-security.result }}"
+          echo "ai-redteam     : ${{ needs.ai-redteam.result }}"
+
+          for res in "${{ needs.detect-stack.result }}" "${{ needs.scan-secrets.result }}" "${{ needs.scan-sast.result }}" "${{ needs.scan-deps.result }}"; do
+            if [ "$res" != "success" ]; then
+              echo "::error::Mandatory core security scan did not succeed ($res). Merge is blocked."
+              exit 1
+            fi
+          done
+
+          for opt_res in "${{ needs.stack-security.result }}" "${{ needs.ai-redteam.result }}"; do
+            if [ "$opt_res" != "success" ] && [ "$opt_res" != "skipped" ]; then
+              echo "::error::Stack/AI security scan failed ($opt_res). Merge is blocked."
+              exit 1
+            fi
+          done
+
+          echo "All required Zero-Debt Security Gates passed."

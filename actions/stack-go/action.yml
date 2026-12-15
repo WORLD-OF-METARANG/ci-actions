@@ -1,21 +1,54 @@
 name: "MetaRang Go Security Stack (govulncheck + gosec)"
-description: "Runs Go-specific vulnerability and security static analysis"
+description: "Runs Go-specific vulnerability and security static analysis without short-circuiting"
 runs:
   using: "composite"
   steps:
-    - name: Setup Go
-      uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+    - name: Setup Go (Latest Security Patch)
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: "go.mod"
+        check-latest: true
 
     - name: Run govulncheck
+      id: govuln
       shell: bash
+      continue-on-error: true
       run: |
+        set +e
         go install golang.org/x/vuln/cmd/govulncheck@latest
         govulncheck ./...
+        EC=$?
+        set -e
+        echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
+        exit $EC
 
     - name: Run gosec (Block Medium+)
+      id: gosec
       shell: bash
+      continue-on-error: true
       run: |
+        set +e
         go install github.com/securego/gosec/v2/cmd/gosec@latest
         gosec -severity medium -confidence medium ./...
+        EC=$?
+        set -e
+        echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
+        exit $EC
+
+    - name: Enforce Go Security Gate Verdict
+      if: always()
+      shell: bash
+      run: |
+        FAILED=0
+        if [ "${{ steps.govuln.outcome }}" != "success" ]; then
+          echo "::error::govulncheck detected Go vulnerability issues (exit code ${{ steps.govuln.outputs.exit_code }})."
+          FAILED=1
+        fi
+        if [ "${{ steps.gosec.outcome }}" != "success" ]; then
+          echo "::error::gosec detected MEDIUM/HIGH Go security findings (exit code ${{ steps.gosec.outputs.exit_code }})."
+          FAILED=1
+        fi
+        if [ "$FAILED" -ne 0 ]; then
+          exit 1
+        fi
+        echo "Go security stack (govulncheck + gosec) passed cleanly."
