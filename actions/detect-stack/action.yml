@@ -16,6 +16,9 @@ outputs:
   is_unity:
     description: "True if Unity / C# project is detected"
     value: ${{ steps.detect.outputs.is_unity }}
+  is_python:
+    description: "True if Python project (requirements.txt or pyproject.toml) is detected"
+    value: ${{ steps.detect.outputs.is_python }}
   has_docker:
     description: "True if Dockerfile is detected"
     value: ${{ steps.detect.outputs.has_docker }}
@@ -35,6 +38,7 @@ runs:
         IS_LARAVEL=$( [ -f composer.json ] && echo true || echo false )
         IS_SOLIDITY=$( [ -f foundry.toml ] || find . -maxdepth 4 -name "*.sol" | grep -q . && echo true || echo false )
         IS_UNITY=$( [ -d ProjectSettings ] || find . -maxdepth 3 -name "*.csproj" | grep -q . && echo true || echo false )
+        IS_PYTHON=$( ( [ -f requirements.txt ] || [ -f pyproject.toml ] ) && echo true || echo false )
         HAS_DOCKER=$( find . -maxdepth 3 -name "Dockerfile*" | grep -q . && echo true || echo false )
 
         PRIMARY="generic"
@@ -43,6 +47,7 @@ runs:
         elif [ "$IS_LARAVEL" = "true" ]; then PRIMARY="laravel";
         elif [ "$IS_NODE" = "true" ]; then PRIMARY="nextjs";
         elif [ "$IS_UNITY" = "true" ]; then PRIMARY="unity";
+        elif [ "$IS_PYTHON" = "true" ]; then PRIMARY="python";
         fi
 
         echo "is_go=$IS_GO" >> "$GITHUB_OUTPUT"
@@ -50,6 +55,7 @@ runs:
         echo "is_laravel=$IS_LARAVEL" >> "$GITHUB_OUTPUT"
         echo "is_solidity=$IS_SOLIDITY" >> "$GITHUB_OUTPUT"
         echo "is_unity=$IS_UNITY" >> "$GITHUB_OUTPUT"
+        echo "is_python=$IS_PYTHON" >> "$GITHUB_OUTPUT"
         echo "has_docker=$HAS_DOCKER" >> "$GITHUB_OUTPUT"
         echo "primary_stack=$PRIMARY" >> "$GITHUB_OUTPUT"
 

@@ -15,9 +15,12 @@ runs:
       id: semgrep
       shell: bash
       continue-on-error: true
+      env:
+        CUSTOM_RULES_PATH: ${{ inputs.custom_rules_path }}
       run: |
         set +e
         semgrep scan \
+          --exclude "_ci_actions" \
           --config p/owasp-top-ten \
           --config p/golang \
           --config p/typescript \
@@ -25,7 +28,7 @@ runs:
           --config p/php \
           --config p/csharp \
           --config p/secrets \
-          --config "${{ inputs.custom_rules_path }}" \
+          --config "$CUSTOM_RULES_PATH" \
           --severity ERROR \
           --severity WARNING \
           --sarif --output semgrep-results.sarif \
@@ -150,10 +153,12 @@ runs:
     - name: Enforce Blocking Policy on Semgrep Findings
       if: steps.semgrep.outcome == 'failure'
       shell: bash
+      env:
+        SEMGREP_EXIT_CODE: ${{ steps.semgrep.outputs.exit_code }}
       run: |
-        if [ "${{ steps.semgrep.outputs.exit_code }}" = "1" ]; then
+        if [ "$SEMGREP_EXIT_CODE" = "1" ]; then
           echo "::error::Semgrep detected CRITICAL, HIGH, or MEDIUM security findings. Merge is blocked."
         else
-          echo "::error::Semgrep failed with configuration/scanner error (exit code ${{ steps.semgrep.outputs.exit_code }}). Check Execute Semgrep Scan logs."
+          echo "::error::Semgrep failed with configuration/scanner error (exit code $SEMGREP_EXIT_CODE). Check Execute Semgrep Scan logs."
         fi
         exit 1

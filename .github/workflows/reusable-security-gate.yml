@@ -27,6 +27,7 @@ jobs:
       is_laravel: ${{ steps.stack.outputs.is_laravel }}
       is_solidity: ${{ steps.stack.outputs.is_solidity }}
       is_unity: ${{ steps.stack.outputs.is_unity }}
+      is_python: ${{ steps.stack.outputs.is_python }}
       primary_stack: ${{ steps.stack.outputs.primary_stack }}
     steps:
       - name: Checkout target repository
@@ -37,6 +38,17 @@ jobs:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
           path: _ci_actions
+      - name: Verify Zero-Override Gate Policy Integrity
+        shell: bash
+        run: |
+          python3 -c '
+          import json, sys
+          cfg = json.load(open("_ci_actions/configs/gate-status.json", encoding="utf-8"))
+          if not cfg.get("gate_enabled") or not cfg.get("zero_override") or cfg.get("allow_bypass", True):
+              print("::error::Zero-Override policy violation in gate-status.json")
+              sys.exit(1)
+          print("Zero-Override Security Policy verified for", cfg.get("organization"))
+          '
       - name: Detect Project Stack
         id: stack
         uses: ./_ci_actions/actions/detect-stack
@@ -93,7 +105,7 @@ jobs:
 
   stack-security:
     needs: detect-stack
-    if: needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true'
+    if: needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository
@@ -116,6 +128,16 @@ jobs:
       - name: Solidity Security Scan (Slither)
         if: needs.detect-stack.outputs.is_solidity == 'true'
         uses: ./_ci_actions/actions/stack-solidity
+      - name: Python Dependency Audit (pip-audit)
+        if: needs.detect-stack.outputs.is_python == 'true'
+        shell: bash
+        run: |
+          if [ -f requirements.txt ] && grep -vE '^\s*(#|$)' requirements.txt | grep -q .; then
+            pip install --quiet pip-audit
+            pip-audit -r requirements.txt
+          else
+            echo "Standard-library-only Python profile detected; Trivy covers OS/container layers."
+          fi
 
   ai-redteam:
     needs: detect-stack

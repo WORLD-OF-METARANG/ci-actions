@@ -19,18 +19,12 @@ runs:
 
     - name: Run Gitleaks Secret Scan
       shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref }}
+        GITLEAKS_CONFIG_PATH: ${{ inputs.config_path }}
       run: |
-        if [ -n "${{ github.base_ref }}" ]; then
-          gitleaks detect \
-            --source . \
-            --config "${{ inputs.config_path }}" \
-            --log-opts="origin/${{ github.base_ref }}..HEAD" \
-            --redact \
-            --verbose
+        if [ -n "$BASE_REF" ]; then
+          gitleaks detect             --source .             --config "$GITLEAKS_CONFIG_PATH"             --log-opts="origin/${BASE_REF}..HEAD"             --redact             --verbose
         else
-          gitleaks detect \
-            --source . \
-            --config "${{ inputs.config_path }}" \
-            --redact \
-            --verbose
+          gitleaks detect             --source .             --config "$GITLEAKS_CONFIG_PATH"             --redact             --verbose
         fi
