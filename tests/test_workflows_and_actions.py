@@ -1,4 +1,6 @@
 import glob
+import json
+import os
 import re
 import sys
 import yaml
@@ -61,6 +63,46 @@ def collect_validation_errors():
                         f"{norm_path}:{lineno}: unpinned 3rd-party action (must use 40-char commit SHA) -> {ref}"
                     )
 
+    # Guard 3: Verify Zero-Override policy in configs/gate-status.json
+    gate_cfg_path = "configs/gate-status.json"
+    if not os.path.exists(gate_cfg_path):
+        errors.append("Missing configs/gate-status.json")
+    else:
+        with open(gate_cfg_path, "r", encoding="utf-8") as gf:
+            gate_cfg = json.load(gf)
+        if gate_cfg.get("organization") != "WORLD-OF-METARANG":
+            errors.append("configs/gate-status.json: organization must be WORLD-OF-METARANG")
+        if gate_cfg.get("gate_enabled") is not True:
+            errors.append("configs/gate-status.json: gate_enabled must be True")
+        if gate_cfg.get("zero_override") is not True:
+            errors.append("configs/gate-status.json: zero_override must be True")
+        if gate_cfg.get("allow_bypass") is not False:
+            errors.append("configs/gate-status.json: allow_bypass must be False")
+
+    # Guard 4: Verify reusable-security-gate.yml enforces security-summary-gate
+    sec_wf_path = ".github/workflows/reusable-security-gate.yml"
+    if os.path.exists(sec_wf_path):
+        with open(sec_wf_path, "r", encoding="utf-8") as sf:
+            sec_wf = yaml.safe_load(sf.read())
+        jobs = sec_wf.get("jobs", {})
+        if "security-summary-gate" not in jobs:
+            errors.append("reusable-security-gate.yml: missing mandatory 'security-summary-gate' job")
+        else:
+            needs = set(jobs["security-summary-gate"].get("needs", []))
+            required_needs = {"detect-stack", "scan-secrets", "scan-sast", "scan-deps", "stack-security", "ai-redteam"}
+            missing_needs = required_needs - needs
+            if missing_needs:
+                errors.append(f"security-summary-gate missing needs: {sorted(missing_needs)}")
+
+    # Guard 5: Verify Trivy scan-deps blocks with exit-code "1"
+    trivy_path = "actions/scan-deps/action.yml"
+    if os.path.exists(trivy_path):
+        with open(trivy_path, "r", encoding="utf-8") as tf:
+            trivy_doc = yaml.safe_load(tf.read())
+        steps = trivy_doc.get("runs", {}).get("steps", [])
+        if not any(str(s.get("with", {}).get("exit-code")) == "1" for s in steps):
+            errors.append("actions/scan-deps/action.yml: Trivy must enforce exit-code '1'")
+
     return errors
 
 
@@ -76,4 +118,4 @@ if __name__ == "__main__":
         for err in errs:
             print(" -", err)
         sys.exit(1)
-    print("All workflows and composite actions validated successfully (100% PASS).")
+    print("All workflows, composite actions, and Zero-Override gates validated successfully (100% PASS).")

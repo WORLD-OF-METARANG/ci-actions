@@ -1,6 +1,21 @@
 {
+  "schema_version": "2.2.0",
+  "organization": "WORLD-OF-METARANG",
+  "total_enforced_repositories": 39,
   "gate_enabled": true,
-  "reason": "Normal active security enforcement across iranpsc repositories.",
-  "disabled_by": "",
-  "updated_at": "2026-12-01T00:00:00Z"
+  "zero_override": true,
+  "allow_bypass": false,
+  "enforced_scanners": [
+    "gitleaks",
+    "semgrep",
+    "trivy",
+    "govulncheck-gosec",
+    "npm-audit",
+    "composer-audit",
+    "slither-foundry",
+    "pip-audit",
+    "gemini-ai-redteam"
+  ],
+  "reason": "Mandatory Zero-Override security enforcement across all 39 active WORLD-OF-METARANG repositories.",
+  "updated_at": "2026-12-15T08:33:44Z"
 }
