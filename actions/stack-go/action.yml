@@ -3,10 +3,30 @@ description: "Runs Go-specific vulnerability and security static analysis withou
 runs:
   using: "composite"
   steps:
+    - name: Locate Go version file
+      id: go-version
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ -f go.work ]]; then
+          version_file=go.work
+        elif [[ -f go.mod ]]; then
+          version_file=go.mod
+        else
+          manifests=$(git -c core.quotePath=false ls-files -- ':(glob)**/go.mod' ':(exclude,glob)**/vendor/**')
+          version_file=${manifests%%$'\n'*}
+          if [[ -z "$version_file" ]]; then
+            echo 'No tracked Go modules found.' >&2
+            exit 1
+          fi
+        fi
+        printf 'file=%s\n' "$version_file" >> "$GITHUB_OUTPUT"
+
     - name: Setup Go (Latest Security Patch)
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version-file: "go.mod"
+        go-version-file: ${{ steps.go-version.outputs.file }}
+        cache-dependency-path: '**/go.sum'
         check-latest: true
 
     - name: Run govulncheck
@@ -16,7 +36,9 @@ runs:
       run: |
         set +e
         go install golang.org/x/vuln/cmd/govulncheck@latest
-        govulncheck ./...
+        INSTALL=$?
+        if [[ "$INSTALL" -ne 0 ]]; then exit "$INSTALL"; fi
+        bash "$GITHUB_ACTION_PATH/scan-modules.sh" govulncheck
         EC=$?
         set -e
         echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
@@ -29,7 +51,9 @@ runs:
       run: |
         set +e
         go install github.com/securego/gosec/v2/cmd/gosec@latest
-        gosec -severity medium -confidence medium ./...
+        INSTALL=$?
+        if [[ "$INSTALL" -ne 0 ]]; then exit "$INSTALL"; fi
+        bash "$GITHUB_ACTION_PATH/scan-modules.sh" gosec -severity medium -confidence medium
         EC=$?
         set -e
         echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
@@ -41,11 +65,11 @@ runs:
       run: |
         FAILED=0
         if [ "${{ steps.govuln.outcome }}" != "success" ]; then
-          echo "::error::govulncheck detected Go vulnerability issues (exit code ${{ steps.govuln.outputs.exit_code }})."
+          echo "::error::govulncheck failed or did not run (outcome: ${{ steps.govuln.outcome }})."
           FAILED=1
         fi
         if [ "${{ steps.gosec.outcome }}" != "success" ]; then
-          echo "::error::gosec detected MEDIUM/HIGH Go security findings (exit code ${{ steps.gosec.outputs.exit_code }})."
+          echo "::error::gosec failed or did not run (outcome: ${{ steps.gosec.outcome }})."
           FAILED=1
         fi
         if [ "$FAILED" -ne 0 ]; then
