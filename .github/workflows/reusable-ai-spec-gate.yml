@@ -74,43 +74,41 @@ jobs:
             }
 
             let issueText = "No linked issue provided; verify code quality, security, and PR description consistency.";
-            let linkedNum = process.env.LINKED_ISSUE || "";
-            let linkedRepo = process.env.LINKED_ISSUE_REPO || "";
-            if (!linkedRepo || !linkedNum) {
-              const mCross = (pr.body || "").match(/(?:Closes|Fixes|Resolves):?\s+\[?(?:https?:\/\/github\.com\/WORLD-OF-METARANG\/([a-z0-9._-]+)\/issues\/(\d+)|(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+))\]?/i);
-              if (mCross) {
-                linkedRepo = linkedRepo || mCross[1] || mCross[3] || context.repo.repo;
-                linkedNum = linkedNum || mCross[2] || mCross[4] || "";
-              } else if (!linkedRepo) {
-                linkedRepo = context.repo.repo;
-              }
+            const issueRegex = /(?:Closes|Fixes|Resolves)\s+\[?(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)\]?(?:\([^)]*\))?/gi;
+            const bodyMatches = [...(pr.body || "").matchAll(issueRegex)];
+            let targets = bodyMatches.map(m => ({ repo: m[1] || context.repo.repo, num: m[2] }));
+            if (targets.length === 0 && process.env.LINKED_ISSUE) {
+              const defRepo = process.env.LINKED_ISSUE_REPO || context.repo.repo;
+              targets = process.env.LINKED_ISSUE.split(",").map(s => s.trim()).filter(Boolean).map(num => ({ repo: defRepo, num }));
             }
-            if (linkedNum) {
-              if (linkedRepo === context.repo.repo) {
+            if (targets.length > 0) {
+              const chunks = [];
+              for (const t of targets) {
                 try {
-                  const { data: issue } = await github.rest.issues.get({
-                    owner: context.repo.owner,
-                    repo: linkedRepo,
-                    issue_number: Number(linkedNum)
-                  });
-                  issueText = `Issue ${linkedRepo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`;
-                } catch (e) {
-                  core.warning(`Failed fetching linked local issue: ${e.message}`);
-                }
-              } else {
-                try {
-                  const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${linkedRepo}/issues/${linkedNum}`, {
-                    headers: { "Accept": "application/vnd.github+json", "User-Agent": "WORLD-OF-METARANG-AI-Spec-Gate" }
-                  });
-                  if (resp.ok) {
-                    const issue = await resp.json();
-                    issueText = `Issue ${linkedRepo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`;
+                  if (t.repo === context.repo.repo) {
+                    const { data: issue } = await github.rest.issues.get({
+                      owner: context.repo.owner,
+                      repo: t.repo,
+                      issue_number: Number(t.num)
+                    });
+                    chunks.push(`Issue ${t.repo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`);
                   } else {
-                    core.warning(`Failed fetching cross-repo issue ${linkedRepo}#${linkedNum}: HTTP ${resp.status}`);
+                    const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${t.repo}/issues/${t.num}`, {
+                      headers: { "Accept": "application/vnd.github+json", "User-Agent": "WORLD-OF-METARANG-AI-Spec-Gate" }
+                    });
+                    if (resp.ok) {
+                      const issue = await resp.json();
+                      chunks.push(`Issue ${t.repo}#${issue.number}: ${issue.title}\n\n${issue.body || ""}`);
+                    } else {
+                      core.warning(`Failed fetching cross-repo issue ${t.repo}#${t.num}: HTTP ${resp.status}`);
+                    }
                   }
                 } catch (e) {
-                  core.warning(`Error fetching cross-repo issue ${linkedRepo}#${linkedNum}: ${e.message}`);
+                  core.warning(`Error fetching linked issue ${t.repo}#${t.num}: ${e.message}`);
                 }
+              }
+              if (chunks.length > 0) {
+                issueText = chunks.join("\n\n=== NEXT LINKED SUB-ISSUE ===\n\n");
               }
             }
 
