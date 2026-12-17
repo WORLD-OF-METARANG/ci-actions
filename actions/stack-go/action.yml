@@ -109,9 +109,9 @@ runs:
           exit 0
         fi
 
-        V_EC="${{ steps.go_scans.outputs.vuln_exit_code:-N/A }}"
-        G_EC="${{ steps.go_scans.outputs.gosec_exit_code:-N/A }}"
-        O_EC="${{ steps.go_scans.outputs.overall_exit_code:-N/A }}"
+        V_EC="${{ steps.go_scans.outputs.vuln_exit_code || 'N/A' }}"
+        G_EC="${{ steps.go_scans.outputs.gosec_exit_code || 'N/A' }}"
+        O_EC="${{ steps.go_scans.outputs.overall_exit_code || 'N/A' }}"
 
         FAILED=0
         if [ "$V_EC" != "0" ]; then
