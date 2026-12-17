@@ -8,20 +8,16 @@ runs:
       shell: bash
       run: |
         python3 - << 'PYEOF'
-        import glob, json, os, re
+        import json, os, re, subprocess
 
         modules = []
-        if os.path.isfile("go.mod"):
-            modules.append(".")
-        else:
-            found = sorted(glob.glob("**/go.mod", recursive=True))
-            for m_path in found:
-                norm = m_path.replace("\\", "/")
-                if any(seg in f"/{norm}" for seg in ("/_ci_actions/", "/third_party/", "/vendor/")):
-                    continue
-                mod_dir = os.path.dirname(norm) or "."
-                if mod_dir not in modules:
-                    modules.append(mod_dir)
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "go.mod", ":(glob)**/go.mod"], text=True
+        )
+        for manifest in sorted(set(tracked.split("\0")) - {""}):
+            if {"_ci_actions", "third_party", "vendor"}.intersection(manifest.split("/")[:-1]):
+                continue
+            modules.append(os.path.dirname(manifest) or ".")
 
         versions = []
         for d in modules:
@@ -64,6 +60,7 @@ runs:
       with:
         go-version: "${{ steps.discover.outputs.go_version }}"
         check-latest: true
+        cache-dependency-path: '**/go.mod'
 
     - name: Run govulncheck & gosec Across Go Modules
       id: go_scans
@@ -73,31 +70,14 @@ runs:
       env:
         MODULES_JSON: ${{ steps.discover.outputs.modules_json }}
       run: |
-        set +e
-        go install golang.org/x/vuln/cmd/govulncheck@latest
-        go install github.com/securego/gosec/v2/cmd/gosec@latest
+        GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@latest
+        GOWORK=off go install github.com/securego/gosec/v2/cmd/gosec@latest
 
-        python3 - << 'PYEOF' > /tmp/run_go_modules.sh
-        import json, os, shlex
+        OVERALL_EC=0
+        python3 "$GITHUB_ACTION_PATH/scan-modules.py" || OVERALL_EC=$?
 
-        mods = json.loads(os.environ.get("MODULES_JSON", "[]"))
-        print("set +e")
-        print("VULN_EC=0")
-        print("GOSEC_EC=0")
-        for m in mods:
-            q_dir = shlex.quote(m)
-            print(f'echo "=== Scanning Go module: {m} ==="')
-            print(f'(cd {q_dir} && govulncheck ./...); rc=$?; [ "$rc" -ne 0 ] && VULN_EC=$rc')
-            print(f'(cd {q_dir} && gosec -exclude=G102 -severity medium -confidence medium ./...); rc=$?; [ "$rc" -ne 0 ] && GOSEC_EC=$rc')
-        print('echo "vuln_exit_code=$VULN_EC" >> "$GITHUB_OUTPUT"')
-        print('echo "gosec_exit_code=$GOSEC_EC" >> "$GITHUB_OUTPUT"')
-        print('exit $(( (VULN_EC != 0) || (GOSEC_EC != 0) ))')
-        PYEOF
-
-        bash /tmp/run_go_modules.sh
-        OVERALL_EC=$?
-
-        python3 - << 'PYDOCKER'
+        DOCKER_GO_EC=0
+        python3 - << 'PYDOCKER' || DOCKER_GO_EC=$?
         import glob, re, sys
 
         bad = []
@@ -118,7 +98,6 @@ runs:
                 print(f"::error::{b}")
             sys.exit(1)
         PYDOCKER
-        DOCKER_GO_EC=$?
         if [ "$DOCKER_GO_EC" -ne 0 ]; then
           echo "docker_go_exit_code=$DOCKER_GO_EC" >> "$GITHUB_OUTPUT"
           OVERALL_EC=1
@@ -145,12 +124,15 @@ runs:
         O_EC="${{ steps.go_scans.outputs.overall_exit_code || 'N/A' }}"
 
         FAILED=0
-        if [ "$V_EC" != "0" ]; then
-          echo "::error::govulncheck reported Go vulnerability findings (exit_code=$V_EC)."
+        if [ "$V_EC" = "3" ]; then
+          echo "::error::govulncheck reported Go vulnerability findings."
+          FAILED=1
+        elif [ "$V_EC" != "0" ]; then
+          echo "::error::govulncheck could not complete one or more module scans (exit_code=$V_EC). Check the per-module output."
           FAILED=1
         fi
         if [ "$G_EC" != "0" ]; then
-          echo "::error::gosec reported MEDIUM/HIGH Go security findings (exit_code=$G_EC)."
+          echo "::error::gosec failed or reported MEDIUM/HIGH findings (exit_code=$G_EC). Check the per-module output."
           FAILED=1
         fi
         if [ "$D_EC" != "0" ]; then

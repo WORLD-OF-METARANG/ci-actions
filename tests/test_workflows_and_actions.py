@@ -1,8 +1,12 @@
 import glob
 import json
 import os
+from pathlib import Path
 import re
+import runpy
 import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import yaml
 
 WORKFLOW_GLOB = ".github/workflows/*.yml"
@@ -13,6 +17,15 @@ INTERNAL_PIN_RE = re.compile(r"^WORLD-OF-METARANG/ci-actions/.+@v2$")
 
 def collect_validation_errors():
     errors = []
+    rules_path = "configs/semgrep-custom-rules.yml"
+    try:
+        with open(rules_path, encoding="utf-8") as config:
+            rules = yaml.safe_load(config)
+        if not isinstance(rules, dict) or not isinstance(rules.get("rules"), list) or not rules["rules"]:
+            errors.append(f"{rules_path}: expected a nonempty Semgrep rules list")
+    except (OSError, yaml.YAMLError) as exc:
+        errors.append(f"{rules_path}: could not load Semgrep configuration: {exc}")
+
     paths = sorted(
         glob.glob(WORKFLOW_GLOB) + glob.glob(ACTION_GLOB, recursive=True)
     )
@@ -111,6 +124,26 @@ def test_workflows_and_actions_integrity():
     assert not errors, "CI-for-CI Unit Tests FAILED:\n - " + "\n - ".join(errors)
 
 
+def test_go_scanner_workspace_modes():
+    scanner = runpy.run_path("actions/stack-go/scan-modules.py")["main"]
+    with TemporaryDirectory() as temp_dir:
+        output = Path(temp_dir) / "output"
+        workspace = str(Path(temp_dir) / "go.work")
+        modules = ["service", "tests/service"]
+        go_responses = [workspace, json.dumps({"Use": [{"DiskPath": str(Path("service").resolve())}]})]
+        with (
+            patch.dict(os.environ, {"MODULES_JSON": json.dumps(modules), "GITHUB_OUTPUT": str(output)}),
+            patch("subprocess.check_output", side_effect=go_responses),
+            patch("subprocess.run") as run,
+        ):
+            run.return_value.returncode = 0
+            assert scanner() == 0
+            assert [
+                (call.kwargs["cwd"], call.kwargs["env"]["GOWORK"]) for call in run.call_args_list
+            ] == [("service", workspace)] * 2 + [("tests/service", "off")] * 2
+        assert output.read_text().splitlines() == ["vuln_exit_code=0", "gosec_exit_code=0"]
+
+
 if __name__ == "__main__":
     errs = collect_validation_errors()
     if errs:
@@ -118,6 +151,7 @@ if __name__ == "__main__":
         for err in errs:
             print(" -", err)
         sys.exit(1)
+    test_go_scanner_workspace_modes()
     print("All workflows, composite actions, and Zero-Override gates validated successfully (100% PASS).")
 
 def test_embedded_python_heredocs_and_expressions():

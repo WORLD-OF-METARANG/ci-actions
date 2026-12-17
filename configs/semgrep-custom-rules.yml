@@ -58,4 +58,4 @@ rules:
       - pattern: "uses: $ACTION"
       - metavariable-regex:
           metavariable: $ACTION
-          regex: "^(?!\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2$)[^@]+@(?!([a-fA-F0-9]{40})(\s*#.*)?$).+$"
+          regex: '^(?!\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2$)[^@]+@(?!([a-fA-F0-9]{40})(\s*#.*)?$).+$'
