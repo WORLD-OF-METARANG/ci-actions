@@ -2,10 +2,18 @@ rules:
   - id: metarang-nextjs-dangerously-set-inner-html
     languages: [typescript, javascript]
     severity: ERROR
-    message: "Unsafe usage of dangerouslySetInnerHTML detected. Sanitize HTML with DOMPurify before rendering."
-    pattern-either:
-      - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $X }} ... />'
-      - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $X }} ...>...</$TAG>'
+    message: "Unsafe usage of dangerouslySetInnerHTML detected. Sanitize HTML with DOMPurify.sanitize(...) before rendering."
+    patterns:
+      - pattern-either:
+          - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $X }} ... />'
+          - pattern: '<$TAG ... dangerouslySetInnerHTML={{ __html: $X }} ...>...</$TAG>'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(...) }} ... />'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(...) }} ...>...</$TAG>'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: isomorphicDompurify.sanitize(...) }} ... />'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: isomorphicDompurify.sanitize(...) }} ...>...</$TAG>'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: sanitizeHtml(...) }} ... />'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: sanitizeHtml(...) }} ...>...</$TAG>'
+      - pattern-not: '<script ... type="application/ld+json" ... dangerouslySetInnerHTML={{ __html: JSON.stringify(...) }} ... />'
     metadata:
       category: security
       cwe: "CWE-79: Cross-Site Scripting (XSS)"
@@ -50,4 +58,4 @@ rules:
       - pattern: "uses: $ACTION"
       - metavariable-regex:
           metavariable: $ACTION
-          regex: "^(?!\\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2$)[^@]+@(?!([a-fA-F0-9]{40})(\\s*#.*)?$).+$"
+          regex: "^(?!\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2$)[^@]+@(?!([a-fA-F0-9]{40})(\s*#.*)?$).+$"
