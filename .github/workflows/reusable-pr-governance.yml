@@ -77,11 +77,11 @@ jobs:
             }
 
             // 4. Extract Task-UID and Linked Issue (same-repo #N OR cross-repo WORLD-OF-METARANG/task-hub#N)
-            const uidMatch = body.match(/\*?\*?Task-UID:?\*?\*?:?\s*`?([A-Z0-9-]+)`?/i);
+            const uidMatch = body.match(/\*?\*?Task-UID:?\*?\*?:?\s*`?([A-Z]{2,}-[A-Z0-9-]+)`?/i);
             const taskUid = (uidMatch && uidMatch[1].toUpperCase() !== "TASK-UID-HERE") ? uidMatch[1].toUpperCase() : "";
-            const issueMatch = body.match(/(?:Closes|Fixes|Resolves)\s+(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)/i);
-            const issueRepo = (issueMatch && issueMatch[1]) ? issueMatch[1] : context.repo.repo;
-            const issueNum = issueMatch ? issueMatch[2] : "";
+            const issueMatch = body.match(/(?:Closes|Fixes|Resolves):?\s+\[?(?:https?:\/\/github\.com\/WORLD-OF-METARANG\/([a-z0-9._-]+)\/issues\/(\d+)|(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+))\]?/i);
+            const issueRepo = issueMatch ? (issueMatch[1] || issueMatch[3] || context.repo.repo) : context.repo.repo;
+            const issueNum = issueMatch ? (issueMatch[2] || issueMatch[4] || "") : "";
 
             let isHubTracked = false;
             if (issueNum) {
