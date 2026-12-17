@@ -1,0 +1,135 @@
+name: "MetaRang Reusable: Next.js Code Quality (ESLint, Knip, jscpd & Mocked Build)"
+
+on:
+  workflow_call:
+    inputs:
+      node_version:
+        description: "Node.js version to use"
+        required: false
+        type: string
+        default: "22.19.0"
+      jscpd_path:
+        description: "Source directory to scan for code duplication"
+        required: false
+        type: string
+        default: "src"
+      jscpd_threshold:
+        description: "Maximum allowed percentage of duplicated code"
+        required: false
+        type: string
+        default: "5"
+      run_knip:
+        description: "Enable Knip unused code and dependency detection"
+        required: false
+        type: boolean
+        default: true
+      run_jscpd:
+        description: "Enable jscpd code duplication check"
+        required: false
+        type: boolean
+        default: true
+      run_mocked_build:
+        description: "Enable isolated production build against local mock API"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  eslint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run ESLint with Next.js rules
+        run: npm run lint
+
+  knip:
+    name: Knip - unused code and dependencies
+    if: inputs.run_knip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Detect unused and unlisted code
+        run: npx --yes knip --no-progress
+
+  jscpd:
+    name: jscpd - duplicated code
+    if: inputs.run_jscpd
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: "npm"
+      - name: Detect duplicated source code
+        env:
+          JSCPD_PATH: ${{ inputs.jscpd_path }}
+          JSCPD_THRESHOLD: ${{ inputs.jscpd_threshold }}
+        run: npx --yes jscpd "$JSCPD_PATH" --min-lines 5 --min-tokens 50 --threshold "$JSCPD_THRESHOLD" --reporters console
+
+  build:
+    name: Production build (Isolated Mock API)
+    if: inputs.run_mocked_build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:9999
+      NEXT_PUBLIC_ADMIN_API_BASE_URL: http://127.0.0.1:9999
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9999
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-mock-supabase-anon-key
+      INTERNAL_GO_SERVICE_URL: http://127.0.0.1:9999
+      INTERNAL_SERVICE_KEY: ci-mock-internal-service-key
+      CACHE_INVALIDATION_HMAC_SECRET: ci-mock-hmac-secret
+      WEBHOOK_SECRET: ci-mock-webhook-secret
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1025"
+      SMTP_USER: ci-mock
+      SMTP_PASS: ci-mock-password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Prepare isolated environment
+        run: |
+          if [ -f .env.example ]; then
+            cp .env.example .env.local
+            test -s .env.local
+          fi
+      - name: Start isolated API mock
+        run: |
+          if [ -f scripts/mock-api-server.mjs ]; then
+            node scripts/mock-api-server.mjs > /tmp/metarang-mock-api.log 2>&1 &
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent http://127.0.0.1:9999/health > /dev/null; then
+                echo "Mock API is ready."
+                exit 0
+              fi
+              sleep 1
+            done
+            cat /tmp/metarang-mock-api.log
+            echo "Mock API did not become ready."
+            exit 1
+          fi
+      - name: Build production bundle
+        run: npm run build

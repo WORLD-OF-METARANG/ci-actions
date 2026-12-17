@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       ci_profile:
-        description: "Optional override (auto, node, golang, php-laravel, solidity-foundry, python, static-assets)"
+        description: "Optional override (auto, nextjs-isolated, node, golang, php-laravel, solidity-foundry, python, static-assets)"
         required: false
         type: string
         default: "auto"
@@ -34,7 +34,7 @@ jobs:
 
   ci-node:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_node == 'true'
+    if: needs.detect-stack.outputs.has_node == 'true' && inputs.ci_profile != 'nextjs-isolated'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

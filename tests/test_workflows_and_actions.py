@@ -137,3 +137,20 @@ def test_embedded_python_heredocs_and_expressions():
             except SyntaxError as exc:
                 errors.append(f"{yf} (heredoc {tag}, line {exc.lineno}): {exc.msg}")
     assert not errors, "Embedded expression/Python syntax errors:\n" + "\n".join(errors)
+
+def test_nextjs_reusable_workflows():
+    import os, yaml
+    expected = [
+        ".github/workflows/reusable-nextjs-code-quality.yml",
+        ".github/workflows/reusable-nextjs-isolated-tests.yml",
+        ".github/workflows/reusable-nextjs-lighthouse.yml",
+        ".github/workflows/reusable-nextjs-google-rich-results.yml",
+    ]
+    for path in expected:
+        assert os.path.isfile(path), f"Missing Next.js reusable workflow: {path}"
+        doc = yaml.safe_load(open(path, encoding="utf-8").read())
+        triggers = doc.get("on") or doc.get(True) or {}
+        assert "workflow_call" in triggers, f"{path} must expose workflow_call"
+        jobs = doc.get("jobs", {})
+        for forbidden_dup in ("semgrep", "gitleaks", "osv"):
+            assert forbidden_dup not in jobs, f"{path} must not duplicate security-gate scanner '{forbidden_dup}'"
