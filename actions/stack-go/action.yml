@@ -34,19 +34,19 @@ runs:
                     ver = m.group(1)
             versions.append(ver)
 
-        # Pick highest minor/patch Go version among discovered modules so toolchain satisfies all
         def ver_key(v):
             parts = [int(x) for x in v.split(".")]
             while len(parts) < 3:
                 parts.append(0)
             return parts
 
-                raw_ver = max(versions, key=ver_key) if versions else "1.26"
+        raw_ver = max(versions, key=ver_key) if versions else "1.26"
         v_parts = raw_ver.split(".")
         if len(v_parts) == 2 or (len(v_parts) == 3 and v_parts[2] == "0"):
             target_ver = f"{v_parts[0]}.{v_parts[1]}.x"
         else:
             target_ver = raw_ver
+
         has_modules = "true" if modules else "false"
 
         out_path = os.environ.get("GITHUB_OUTPUT", "")
@@ -75,12 +75,7 @@ runs:
       run: |
         set +e
         go install golang.org/x/vuln/cmd/govulncheck@latest
-        VULN_INSTALL_EC=$?
         go install github.com/securego/gosec/v2/cmd/gosec@latest
-        GOSEC_INSTALL_EC=$?
-
-        VULN_EC=0
-        GOSEC_EC=0
 
         python3 - << 'PYEOF' > /tmp/run_go_modules.sh
         import json, os, shlex
@@ -101,9 +96,10 @@ runs:
 
         bash /tmp/run_go_modules.sh
         OVERALL_EC=$?
-        # Audit Dockerfiles for outdated Go builder patch images (< 1.26.12)
+
         python3 - << 'PYDOCKER'
         import glob, re, sys
+
         bad = []
         for df in sorted(glob.glob("**/Dockerfile*", recursive=True)):
             norm = df.replace("\\", "/")
@@ -123,8 +119,13 @@ runs:
             sys.exit(1)
         PYDOCKER
         DOCKER_GO_EC=$?
-        [ "$DOCKER_GO_EC" -ne 0 ] && VULN_EC=$DOCKER_GO_EC
-        [ "$DOCKER_GO_EC" -ne 0 ] && OVERALL_EC=1
+        if [ "$DOCKER_GO_EC" -ne 0 ]; then
+          echo "docker_go_exit_code=$DOCKER_GO_EC" >> "$GITHUB_OUTPUT"
+          OVERALL_EC=1
+        else
+          echo "docker_go_exit_code=0" >> "$GITHUB_OUTPUT"
+        fi
+
         set -e
         echo "overall_exit_code=$OVERALL_EC" >> "$GITHUB_OUTPUT"
         exit $OVERALL_EC
@@ -140,6 +141,7 @@ runs:
 
         V_EC="${{ steps.go_scans.outputs.vuln_exit_code || 'N/A' }}"
         G_EC="${{ steps.go_scans.outputs.gosec_exit_code || 'N/A' }}"
+        D_EC="${{ steps.go_scans.outputs.docker_go_exit_code || '0' }}"
         O_EC="${{ steps.go_scans.outputs.overall_exit_code || 'N/A' }}"
 
         FAILED=0
@@ -151,12 +153,16 @@ runs:
           echo "::error::gosec reported MEDIUM/HIGH Go security findings (exit_code=$G_EC)."
           FAILED=1
         fi
+        if [ "$D_EC" != "0" ]; then
+          echo "::error::Outdated Go builder image (< 1.26.12) detected in one or more Dockerfiles."
+          FAILED=1
+        fi
         if [ "$FAILED" -eq 0 ] && [ "$O_EC" != "0" ]; then
-          echo "::error::Go security scan failed during setup or execution (overall_exit_code=$O_EC, vuln_exit_code=$V_EC, gosec_exit_code=$G_EC)."
+          echo "::error::Go security scan failed during setup or execution (overall_exit_code=$O_EC)."
           FAILED=1
         fi
 
         if [ "$FAILED" -ne 0 ]; then
           exit 1
         fi
-        echo "Go security stack (govulncheck + gosec) passed across all discovered Go modules."
+        echo "Go security stack (govulncheck + gosec + Dockerfile audit) passed across all discovered Go modules."

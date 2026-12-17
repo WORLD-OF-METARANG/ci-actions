@@ -119,3 +119,21 @@ if __name__ == "__main__":
             print(" -", err)
         sys.exit(1)
     print("All workflows, composite actions, and Zero-Override gates validated successfully (100% PASS).")
+
+def test_embedded_python_heredocs_and_expressions():
+    import ast, glob, re, textwrap
+    yaml_files = sorted(glob.glob(".github/workflows/*.yml") + glob.glob("actions/**/action.yml", recursive=True))
+    errors = []
+    for yf in yaml_files:
+        content = open(yf, encoding="utf-8").read()
+        for lineno, line in enumerate(content.splitlines(), 1):
+            for expr in re.findall(r"\$\{\{(.*?)\}\}", line):
+                if ":-" in expr:
+                    errors.append(f"{yf}:{lineno}: invalid bash ':-' inside GitHub expression: {expr.strip()}")
+        for m in re.finditer(r"python3?\s+-\s+<<\s*'(\w+)'[^\n]*\n(.*?)\n\s*\1", content, re.DOTALL):
+            tag, block = m.group(1), textwrap.dedent(m.group(2))
+            try:
+                ast.parse(block)
+            except SyntaxError as exc:
+                errors.append(f"{yf} (heredoc {tag}, line {exc.lineno}): {exc.msg}")
+    assert not errors, "Embedded expression/Python syntax errors:\n" + "\n".join(errors)
