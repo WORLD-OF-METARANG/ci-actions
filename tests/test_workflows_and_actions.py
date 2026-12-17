@@ -119,3 +119,38 @@ if __name__ == "__main__":
             print(" -", err)
         sys.exit(1)
     print("All workflows, composite actions, and Zero-Override gates validated successfully (100% PASS).")
+
+def test_embedded_python_heredocs_and_expressions():
+    import ast, glob, re, textwrap
+    yaml_files = sorted(glob.glob(".github/workflows/*.yml") + glob.glob("actions/**/action.yml", recursive=True))
+    errors = []
+    for yf in yaml_files:
+        content = open(yf, encoding="utf-8").read()
+        for lineno, line in enumerate(content.splitlines(), 1):
+            for expr in re.findall(r"\$\{\{(.*?)\}\}", line):
+                if ":-" in expr:
+                    errors.append(f"{yf}:{lineno}: invalid bash ':-' inside GitHub expression: {expr.strip()}")
+        for m in re.finditer(r"python3?\s+-\s+<<\s*'(\w+)'[^\n]*\n(.*?)\n\s*\1", content, re.DOTALL):
+            tag, block = m.group(1), textwrap.dedent(m.group(2))
+            try:
+                ast.parse(block)
+            except SyntaxError as exc:
+                errors.append(f"{yf} (heredoc {tag}, line {exc.lineno}): {exc.msg}")
+    assert not errors, "Embedded expression/Python syntax errors:\n" + "\n".join(errors)
+
+def test_nextjs_reusable_workflows():
+    import os, yaml
+    expected = [
+        ".github/workflows/reusable-nextjs-code-quality.yml",
+        ".github/workflows/reusable-nextjs-isolated-tests.yml",
+        ".github/workflows/reusable-nextjs-lighthouse.yml",
+        ".github/workflows/reusable-nextjs-google-rich-results.yml",
+    ]
+    for path in expected:
+        assert os.path.isfile(path), f"Missing Next.js reusable workflow: {path}"
+        doc = yaml.safe_load(open(path, encoding="utf-8").read())
+        triggers = doc.get("on") or doc.get(True) or {}
+        assert "workflow_call" in triggers, f"{path} must expose workflow_call"
+        jobs = doc.get("jobs", {})
+        for forbidden_dup in ("semgrep", "gitleaks", "osv"):
+            assert forbidden_dup not in jobs, f"{path} must not duplicate security-gate scanner '{forbidden_dup}'"

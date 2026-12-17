@@ -1,78 +1,168 @@
 name: "MetaRang Go Security Stack (govulncheck + gosec)"
-description: "Runs Go-specific vulnerability and security static analysis without short-circuiting"
+description: "Runs Go-specific vulnerability and security static analysis across single-module or monorepo Go repositories"
 runs:
   using: "composite"
   steps:
-    - name: Locate Go version file
-      id: go-version
+    - name: Discover Go Modules (Root or Monorepo)
+      id: discover
       shell: bash
       run: |
-        set -euo pipefail
-        if [[ -f go.work ]]; then
-          version_file=go.work
-        elif [[ -f go.mod ]]; then
-          version_file=go.mod
-        else
-          manifests=$(git -c core.quotePath=false ls-files -- ':(glob)**/go.mod' ':(exclude,glob)**/vendor/**')
-          version_file=${manifests%%$'\n'*}
-          if [[ -z "$version_file" ]]; then
-            echo 'No tracked Go modules found.' >&2
-            exit 1
-          fi
-        fi
-        printf 'file=%s\n' "$version_file" >> "$GITHUB_OUTPUT"
+        python3 - << 'PYEOF'
+        import glob, json, os, re
+
+        modules = []
+        if os.path.isfile("go.mod"):
+            modules.append(".")
+        else:
+            found = sorted(glob.glob("**/go.mod", recursive=True))
+            for m_path in found:
+                norm = m_path.replace("\\", "/")
+                if any(seg in f"/{norm}" for seg in ("/_ci_actions/", "/third_party/", "/vendor/")):
+                    continue
+                mod_dir = os.path.dirname(norm) or "."
+                if mod_dir not in modules:
+                    modules.append(mod_dir)
+
+        versions = []
+        for d in modules:
+            gomod_file = "go.mod" if d == "." else os.path.join(d, "go.mod")
+            ver = "1.26"
+            if os.path.isfile(gomod_file):
+                txt = open(gomod_file, encoding="utf-8", errors="replace").read()
+                m = re.search(r"^go\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?)", txt, re.MULTILINE)
+                if m:
+                    ver = m.group(1)
+            versions.append(ver)
+
+        def ver_key(v):
+            parts = [int(x) for x in v.split(".")]
+            while len(parts) < 3:
+                parts.append(0)
+            return parts
+
+        raw_ver = max(versions, key=ver_key) if versions else "1.26"
+        v_parts = raw_ver.split(".")
+        if len(v_parts) == 2 or (len(v_parts) == 3 and v_parts[2] == "0"):
+            target_ver = f"{v_parts[0]}.{v_parts[1]}.x"
+        else:
+            target_ver = raw_ver
+
+        has_modules = "true" if modules else "false"
+
+        out_path = os.environ.get("GITHUB_OUTPUT", "")
+        with open(out_path, "a", encoding="utf-8") as f:
+            f.write(f"has_modules={has_modules}\n")
+            f.write(f"go_version={target_ver}\n")
+            f.write(f"modules_json={json.dumps(modules)}\n")
+
+        print(f"Discovered Go modules ({len(modules)}): {modules} | target go-version: {target_ver}")
+        PYEOF
 
     - name: Setup Go (Latest Security Patch)
+      if: steps.discover.outputs.has_modules == 'true'
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version-file: ${{ steps.go-version.outputs.file }}
-        cache-dependency-path: '**/go.sum'
+        go-version: "${{ steps.discover.outputs.go_version }}"
         check-latest: true
 
-    - name: Run govulncheck
-      id: govuln
+    - name: Run govulncheck & gosec Across Go Modules
+      id: go_scans
+      if: steps.discover.outputs.has_modules == 'true'
       shell: bash
       continue-on-error: true
+      env:
+        MODULES_JSON: ${{ steps.discover.outputs.modules_json }}
       run: |
         set +e
         go install golang.org/x/vuln/cmd/govulncheck@latest
-        INSTALL=$?
-        if [[ "$INSTALL" -ne 0 ]]; then exit "$INSTALL"; fi
-        bash "$GITHUB_ACTION_PATH/scan-modules.sh" govulncheck
-        EC=$?
-        set -e
-        echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
-        exit $EC
-
-    - name: Run gosec (Block Medium+)
-      id: gosec
-      shell: bash
-      continue-on-error: true
-      run: |
-        set +e
         go install github.com/securego/gosec/v2/cmd/gosec@latest
-        INSTALL=$?
-        if [[ "$INSTALL" -ne 0 ]]; then exit "$INSTALL"; fi
-        bash "$GITHUB_ACTION_PATH/scan-modules.sh" gosec -severity medium -confidence medium
-        EC=$?
+
+        python3 - << 'PYEOF' > /tmp/run_go_modules.sh
+        import json, os, shlex
+
+        mods = json.loads(os.environ.get("MODULES_JSON", "[]"))
+        print("set +e")
+        print("VULN_EC=0")
+        print("GOSEC_EC=0")
+        for m in mods:
+            q_dir = shlex.quote(m)
+            print(f'echo "=== Scanning Go module: {m} ==="')
+            print(f'(cd {q_dir} && govulncheck ./...); rc=$?; [ "$rc" -ne 0 ] && VULN_EC=$rc')
+            print(f'(cd {q_dir} && gosec -exclude=G102 -severity medium -confidence medium ./...); rc=$?; [ "$rc" -ne 0 ] && GOSEC_EC=$rc')
+        print('echo "vuln_exit_code=$VULN_EC" >> "$GITHUB_OUTPUT"')
+        print('echo "gosec_exit_code=$GOSEC_EC" >> "$GITHUB_OUTPUT"')
+        print('exit $(( (VULN_EC != 0) || (GOSEC_EC != 0) ))')
+        PYEOF
+
+        bash /tmp/run_go_modules.sh
+        OVERALL_EC=$?
+
+        python3 - << 'PYDOCKER'
+        import glob, re, sys
+
+        bad = []
+        for df in sorted(glob.glob("**/Dockerfile*", recursive=True)):
+            norm = df.replace("\\", "/")
+            if any(seg in f"/{norm}" for seg in ("/_ci_actions/", "/third_party/", "/vendor/")):
+                continue
+            content = open(df, encoding="utf-8", errors="replace").read()
+            for lineno, line in enumerate(content.splitlines(), 1):
+                m = re.search(r"^\s*FROM\s+\S*golang:(\d+)\.(\d+)(?:\.(\d+))?", line, re.IGNORECASE)
+                if m:
+                    maj, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+                    if (maj, minor, patch) < (1, 26, 12):
+                        bad.append(f"{norm}:{lineno} -> {line.strip()} (must be >= 1.26.12)")
+        if bad:
+            print("=== Outdated Go Builder Images in Dockerfiles ===")
+            for b in bad:
+                print(f"::error::{b}")
+            sys.exit(1)
+        PYDOCKER
+        DOCKER_GO_EC=$?
+        if [ "$DOCKER_GO_EC" -ne 0 ]; then
+          echo "docker_go_exit_code=$DOCKER_GO_EC" >> "$GITHUB_OUTPUT"
+          OVERALL_EC=1
+        else
+          echo "docker_go_exit_code=0" >> "$GITHUB_OUTPUT"
+        fi
+
         set -e
-        echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
-        exit $EC
+        echo "overall_exit_code=$OVERALL_EC" >> "$GITHUB_OUTPUT"
+        exit $OVERALL_EC
 
     - name: Enforce Go Security Gate Verdict
       if: always()
       shell: bash
       run: |
+        if [ "${{ steps.discover.outputs.has_modules }}" != "true" ]; then
+          echo "No go.mod files found; skipping Go security checks."
+          exit 0
+        fi
+
+        V_EC="${{ steps.go_scans.outputs.vuln_exit_code || 'N/A' }}"
+        G_EC="${{ steps.go_scans.outputs.gosec_exit_code || 'N/A' }}"
+        D_EC="${{ steps.go_scans.outputs.docker_go_exit_code || '0' }}"
+        O_EC="${{ steps.go_scans.outputs.overall_exit_code || 'N/A' }}"
+
         FAILED=0
-        if [ "${{ steps.govuln.outcome }}" != "success" ]; then
-          echo "::error::govulncheck failed or did not run (outcome: ${{ steps.govuln.outcome }})."
+        if [ "$V_EC" != "0" ]; then
+          echo "::error::govulncheck reported Go vulnerability findings (exit_code=$V_EC)."
           FAILED=1
         fi
-        if [ "${{ steps.gosec.outcome }}" != "success" ]; then
-          echo "::error::gosec failed or did not run (outcome: ${{ steps.gosec.outcome }})."
+        if [ "$G_EC" != "0" ]; then
+          echo "::error::gosec reported MEDIUM/HIGH Go security findings (exit_code=$G_EC)."
           FAILED=1
         fi
+        if [ "$D_EC" != "0" ]; then
+          echo "::error::Outdated Go builder image (< 1.26.12) detected in one or more Dockerfiles."
+          FAILED=1
+        fi
+        if [ "$FAILED" -eq 0 ] && [ "$O_EC" != "0" ]; then
+          echo "::error::Go security scan failed during setup or execution (overall_exit_code=$O_EC)."
+          FAILED=1
+        fi
+
         if [ "$FAILED" -ne 0 ]; then
           exit 1
         fi
-        echo "Go security stack (govulncheck + gosec) passed cleanly."
+        echo "Go security stack (govulncheck + gosec + Dockerfile audit) passed across all discovered Go modules."

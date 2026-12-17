@@ -170,7 +170,7 @@ def format_bilingual_report(pr_number: str, pr_title: str, model_used: str, resu
 
     lines.extend([
         "---",
-        "> **خطای کاذب (False Positive)؟** لطفاً با استفاده از تمپلیت استاندارد در مخزن `iranpsc/Metaverse-Rang-Security-Gate` ایشو ثبت کنید."
+        "> **خطای کاذب (False Positive)؟** لطفاً با استفاده از تمپلیت استاندارد در مخزن `WORLD-OF-METARANG/task-hub` ایشو ثبت کنید."
     ])
     return "\n".join(lines)
 

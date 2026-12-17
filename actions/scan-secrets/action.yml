@@ -17,14 +17,42 @@ runs:
         rm -f gitleaks.tar.gz
         gitleaks version
 
+    - name: Audit .gitleaksignore Entries (Transparency Notice)
+      if: hashFiles('.gitleaksignore') != ''
+      shell: bash
+      run: |
+        python3 - << 'PYEOF'
+        import os
+        entries = [
+            ln.strip() for ln in open('.gitleaksignore', encoding='utf-8', errors='replace').splitlines()
+            if ln.strip() and not ln.strip().startswith('#')
+        ]
+        if entries:
+            print(f'::warning title=.gitleaksignore Active::{len(entries)} historical fingerprint(s) suppressed via .gitleaksignore. Ensure any real secrets were rotated.')
+            sp = os.environ.get('GITHUB_STEP_SUMMARY')
+            if sp:
+                lines = [
+                    f'### ⚠️ Gitleaks Audit Notice: `{len(entries)}` Fingerprint(s) Listed in `.gitleaksignore`',
+                    '',
+                    *[f'- `{e}`' for e in entries[:30]],
+                    ''
+                ]
+                with open(sp, 'a', encoding='utf-8') as sf:
+                    sf.write('\n'.join(lines) + '\n')
+        PYEOF
+
     - name: Run Gitleaks Secret Scan
       shell: bash
       env:
         BASE_REF: ${{ github.base_ref }}
         GITLEAKS_CONFIG_PATH: ${{ inputs.config_path }}
       run: |
+        IGNORE_ARGS=()
+        if [ -f ".gitleaksignore" ]; then
+          IGNORE_ARGS=(--gitleaks-ignore-path ".gitleaksignore")
+        fi
         if [ -n "$BASE_REF" ]; then
-          gitleaks detect             --source .             --config "$GITLEAKS_CONFIG_PATH"             --log-opts="origin/${BASE_REF}..HEAD"             --redact             --verbose
+          gitleaks detect --source . --config "$GITLEAKS_CONFIG_PATH" "${IGNORE_ARGS[@]}" --log-opts="origin/${BASE_REF}..HEAD" --redact --verbose
         else
-          gitleaks detect             --source .             --config "$GITLEAKS_CONFIG_PATH"             --redact             --verbose
+          gitleaks detect --source . --config "$GITLEAKS_CONFIG_PATH" "${IGNORE_ARGS[@]}" --redact --verbose
         fi

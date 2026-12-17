@@ -76,41 +76,46 @@ jobs:
               errors.push("**تعهدنامه DCO و لایسنس الزامی است:** هر دو چک‌باکس `DCO Sign-Off` و `License Agreement` باید با `[x]` تأیید شوند.");
             }
 
-            // 4. Extract Task-UID and Linked Issue (same-repo #N OR cross-repo WORLD-OF-METARANG/task-hub#N)
-            const uidMatch = body.match(/\*?\*?Task-UID:?\*?\*?:?\s*`?([A-Z0-9-]+)`?/i);
-            const taskUid = (uidMatch && uidMatch[1].toUpperCase() !== "TASK-UID-HERE") ? uidMatch[1].toUpperCase() : "";
-            const issueMatch = body.match(/(?:Closes|Fixes|Resolves)\s+(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)/i);
-            const issueRepo = (issueMatch && issueMatch[1]) ? issueMatch[1] : context.repo.repo;
-            const issueNum = issueMatch ? issueMatch[2] : "";
+            // 4. Extract Task-UID(s) and Linked Issue(s) (supports Markdown links & multiple sub-issues)
+            const uidLineMatch = body.match(/\*?\*?Task-UIDs?:?\*?\*?:?\s*([^\n\r]+)/i);
+            const uidTokens = uidLineMatch
+              ? (uidLineMatch[1].match(/\b(?:EP|MR)-[A-Z0-9-]+\b/gi) || []).map(u => u.toUpperCase())
+              : [];
+            const taskUid = uidTokens.join(",");
+
+            const issueRegex = /(?:Closes|Fixes|Resolves)\s+\[?(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)\]?(?:\([^)]*\))?/gi;
+            const linkedMatches = [...body.matchAll(issueRegex)];
+            const issueRepo = (linkedMatches.length > 0 && linkedMatches[0][1]) ? linkedMatches[0][1] : context.repo.repo;
+            const issueNum = linkedMatches.map(m => m[2]).join(",");
+            const primaryIssueNum = linkedMatches.length > 0 ? linkedMatches[0][2] : "";
 
             let isHubTracked = false;
-            if (issueNum) {
+            if (primaryIssueNum) {
               let issueBody = "";
               if (issueRepo === context.repo.repo) {
                 try {
                   const { data: issue } = await github.rest.issues.get({
                     owner: context.repo.owner,
                     repo: issueRepo,
-                    issue_number: Number(issueNum)
+                    issue_number: Number(primaryIssueNum)
                   });
                   issueBody = issue.body || "";
                 } catch (e) {
-                  core.warning(`Could not fetch local issue #${issueNum}: ${e.message}`);
+                  core.warning(`Could not fetch local issue #${primaryIssueNum}: ${e.message}`);
                 }
               } else {
-                // Public cross-repo fallback (repo-scoped GITHUB_TOKEN cannot read other org repos)
                 try {
-                  const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${issueRepo}/issues/${issueNum}`, {
+                  const resp = await fetch(`https://api.github.com/repos/${context.repo.owner}/${issueRepo}/issues/${primaryIssueNum}`, {
                     headers: { "Accept": "application/vnd.github+json", "User-Agent": "WORLD-OF-METARANG-Governance-Gate" }
                   });
                   if (resp.ok) {
                     const issue = await resp.json();
                     issueBody = issue.body || "";
                   } else {
-                    core.warning(`Could not fetch cross-repo issue ${issueRepo}#${issueNum}: HTTP ${resp.status}`);
+                    core.warning(`Could not fetch cross-repo issue ${issueRepo}#${primaryIssueNum}: HTTP ${resp.status}`);
                   }
                 } catch (e) {
-                  core.warning(`Error fetching cross-repo issue ${issueRepo}#${issueNum}: ${e.message}`);
+                  core.warning(`Error fetching cross-repo issue ${issueRepo}#${primaryIssueNum}: ${e.message}`);
                 }
               }
 
