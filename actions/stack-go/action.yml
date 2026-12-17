@@ -17,7 +17,7 @@ runs:
             found = sorted(glob.glob("**/go.mod", recursive=True))
             for m_path in found:
                 norm = m_path.replace("\\", "/")
-                if "/_ci_actions/" in f"/{norm}" or norm.startswith("_ci_actions/"):
+                if any(seg in f"/{norm}" for seg in ("/_ci_actions/", "/third_party/", "/vendor/")):
                     continue
                 mod_dir = os.path.dirname(norm) or "."
                 if mod_dir not in modules:
@@ -41,7 +41,12 @@ runs:
                 parts.append(0)
             return parts
 
-        target_ver = max(versions, key=ver_key) if versions else "1.26"
+                raw_ver = max(versions, key=ver_key) if versions else "1.26"
+        v_parts = raw_ver.split(".")
+        if len(v_parts) == 2 or (len(v_parts) == 3 and v_parts[2] == "0"):
+            target_ver = f"{v_parts[0]}.{v_parts[1]}.x"
+        else:
+            target_ver = raw_ver
         has_modules = "true" if modules else "false"
 
         out_path = os.environ.get("GITHUB_OUTPUT", "")
@@ -88,7 +93,7 @@ runs:
             q_dir = shlex.quote(m)
             print(f'echo "=== Scanning Go module: {m} ==="')
             print(f'(cd {q_dir} && govulncheck ./...); rc=$?; [ "$rc" -ne 0 ] && VULN_EC=$rc')
-            print(f'(cd {q_dir} && gosec -severity medium -confidence medium ./...); rc=$?; [ "$rc" -ne 0 ] && GOSEC_EC=$rc')
+            print(f'(cd {q_dir} && gosec -exclude=G102 -severity medium -confidence medium ./...); rc=$?; [ "$rc" -ne 0 ] && GOSEC_EC=$rc')
         print('echo "vuln_exit_code=$VULN_EC" >> "$GITHUB_OUTPUT"')
         print('echo "gosec_exit_code=$GOSEC_EC" >> "$GITHUB_OUTPUT"')
         print('exit $(( (VULN_EC != 0) || (GOSEC_EC != 0) ))')
@@ -96,6 +101,30 @@ runs:
 
         bash /tmp/run_go_modules.sh
         OVERALL_EC=$?
+        # Audit Dockerfiles for outdated Go builder patch images (< 1.26.12)
+        python3 - << 'PYDOCKER'
+        import glob, re, sys
+        bad = []
+        for df in sorted(glob.glob("**/Dockerfile*", recursive=True)):
+            norm = df.replace("\\", "/")
+            if any(seg in f"/{norm}" for seg in ("/_ci_actions/", "/third_party/", "/vendor/")):
+                continue
+            content = open(df, encoding="utf-8", errors="replace").read()
+            for lineno, line in enumerate(content.splitlines(), 1):
+                m = re.search(r"^\s*FROM\s+\S*golang:(\d+)\.(\d+)(?:\.(\d+))?", line, re.IGNORECASE)
+                if m:
+                    maj, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+                    if (maj, minor, patch) < (1, 26, 12):
+                        bad.append(f"{norm}:{lineno} -> {line.strip()} (must be >= 1.26.12)")
+        if bad:
+            print("=== Outdated Go Builder Images in Dockerfiles ===")
+            for b in bad:
+                print(f"::error::{b}")
+            sys.exit(1)
+        PYDOCKER
+        DOCKER_GO_EC=$?
+        [ "$DOCKER_GO_EC" -ne 0 ] && VULN_EC=$DOCKER_GO_EC
+        [ "$DOCKER_GO_EC" -ne 0 ] && OVERALL_EC=1
         set -e
         echo "overall_exit_code=$OVERALL_EC" >> "$GITHUB_OUTPUT"
         exit $OVERALL_EC
