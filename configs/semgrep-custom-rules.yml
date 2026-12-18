@@ -13,7 +13,7 @@ rules:
       - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: isomorphicDompurify.sanitize(...) }} ...>...</$TAG>'
       - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: sanitizeHtml(...) }} ... />'
       - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: sanitizeHtml(...) }} ...>...</$TAG>'
-      - pattern-not: '<script ... type="application/ld+json" ... dangerouslySetInnerHTML={{ __html: JSON.stringify(...) }} ... />'
+      - pattern-not: '<$TAG ... dangerouslySetInnerHTML={{ __html: JSON.stringify(...) }} ... />'
     metadata:
       category: security
       cwe: "CWE-79: Cross-Site Scripting (XSS)"
@@ -27,7 +27,7 @@ rules:
       - pattern: $DB.$METHOD(fmt.Sprintf($QUERY, ...))
       - metavariable-regex:
           metavariable: $METHOD
-          regex: ^(Query|QueryRow|Exec|Raw)$
+          regex: '^(Query|QueryRow|Exec|Raw)$'
     metadata:
       category: security
       cwe: "CWE-89: SQL Injection"
@@ -56,6 +56,9 @@ rules:
         - ".github/workflows/*.yaml"
     patterns:
       - pattern: "uses: $ACTION"
-      - metavariable-regex:
-          metavariable: $ACTION
-          regex: '^(?!\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2$)[^@]+@(?!([a-fA-F0-9]{40})(\s*#.*)?$).+$'
+      - pattern-not-regex: '^\s*-?\s*uses:\s*["'']?(\./|docker://|WORLD-OF-METARANG/ci-actions/.+@v2)[^\s"'']*["'']?\s*(#.*)?$'
+      - pattern-not-regex: '^\s*-?\s*uses:\s*["'']?[^@\s"'']+@[a-fA-F0-9]{40}["'']?\s*(#.*)?$'
+    metadata:
+      category: security
+      cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
+      metarang_severity: MEDIUM

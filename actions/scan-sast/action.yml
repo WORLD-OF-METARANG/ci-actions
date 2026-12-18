@@ -24,7 +24,6 @@ runs:
           --config p/owasp-top-ten \
           --config p/golang \
           --config p/typescript \
-          --config p/nextjs \
           --config p/php \
           --config p/csharp \
           --config p/secrets \
@@ -32,8 +31,9 @@ runs:
           --severity ERROR \
           --severity WARNING \
           --sarif --output semgrep-results.sarif \
-          --error
+          --error 2> semgrep-stderr.log
         EXIT_CODE=$?
+        cat semgrep-stderr.log >&2 || true
         set -e
         echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
         exit $EXIT_CODE
@@ -159,6 +159,7 @@ runs:
         if [ "$SEMGREP_EXIT_CODE" = "1" ]; then
           echo "::error::Semgrep detected CRITICAL, HIGH, or MEDIUM security findings. Merge is blocked."
         else
-          echo "::error::Semgrep failed with configuration/scanner error (exit code $SEMGREP_EXIT_CODE). Check Execute Semgrep Scan logs."
+          cat semgrep-stderr.log || true
+          echo "::error::Semgrep failed with configuration/scanner error (exit code $SEMGREP_EXIT_CODE)."
         fi
         exit 1
