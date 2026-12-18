@@ -70,8 +70,9 @@ runs:
       env:
         MODULES_JSON: ${{ steps.discover.outputs.modules_json }}
       run: |
-        GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@latest
-        GOWORK=off go install github.com/securego/gosec/v2/cmd/gosec@latest
+        export GOTOOLCHAIN=auto
+        GOWORK=off GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest
+        GOWORK=off GOTOOLCHAIN=auto go install github.com/securego/gosec/v2/cmd/gosec@latest
 
         OVERALL_EC=0
         python3 "$GITHUB_ACTION_PATH/scan-modules.py" || OVERALL_EC=$?
