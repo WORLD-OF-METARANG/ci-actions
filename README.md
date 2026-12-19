@@ -1,3 +1,18 @@
+<!-- METARANG-7LANG-HEADER-START -->
+<div itemscope itemtype="https://schema.org/SoftwareSourceCode">
+  <meta itemprop="name" content="WORLD-OF-METARANG / ci-actions" />
+  <meta itemprop="codeRepository" content="https://github.com/WORLD-OF-METARANG/ci-actions" />
+  <meta itemprop="programmingLanguage" content="GitHub Actions Reusable Workflows v2" />
+  <meta itemprop="version" content="AUDIT-v2026.12.19-R3" />
+  <meta itemprop="inLanguage" content="en-US" />
+</div>
+
+![Audit Version](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40-Repo Readiness](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operational Flows](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+
+**Official Languages (7/7):** [English](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/README.md) · [فارسی](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.fa.md) · [العربية](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ar.md) · [Русский](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ru.md) · [简体中文](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.zh.md) · [Türkçe](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.tr.md) · [日本語](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ja.md)
+> **Architectural Role (`DevSecOps & Git Governance`):** Centralized Zero-Override four-gate CI/CD workflows (PR Governance, Auto-CI, SAST/Trivy/Gitleaks Security, and Gemini AI Spec Gate).
+<!-- METARANG-7LANG-HEADER-END -->
+
 # WORLD-OF-METARANG — Central CI/CD & DevSecOps Engine (`ci-actions@v2`)
 
 Centralized reusable GitHub Actions workflows, security scanners, domain PR guards, and AI Red Team agents for **WORLD-OF-METARANG** (34+ repos). All actions are SHA-pinned and **Node.js 24** compatible.
