@@ -1,4 +1,5 @@
 <!-- METARANG-7LANG-HEADER-START -->
+<!-- METARANG-DOC-REV: 2026-12-20T20:34:06Z | 12bb871959cd -->
 <div dir="rtl" lang="fa-IR" itemscope itemtype="https://schema.org/SoftwareSourceCode">
   <meta itemprop="name" content="WORLD-OF-METARANG / ci-actions" />
   <meta itemprop="codeRepository" content="https://github.com/WORLD-OF-METARANG/ci-actions" />
