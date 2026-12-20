@@ -1,0 +1,115 @@
+name: "MetaRang Core: Governance Post-Merge Auto-Doc Sync"
+
+on:
+  workflow_call:
+    inputs:
+      target_branch:
+        description: "Default branch to synchronize (default: main)"
+        required: false
+        type: string
+        default: "main"
+      dispatch_registry_sync:
+        description: "Emit repository_dispatch event to audit-engine / task-hub Repo_Readmes_Master"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      GOVERNANCE_SYNC_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  post-merge-doc-sync:
+    name: "Synthesize Bounded README Auto-Sections & Monotonic DOC-REV"
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-doc-sync]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          token: ${{ secrets.GOVERNANCE_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Checkout ci-actions engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+
+      - name: Guard Against Doc-Sync Infinite Loops
+        id: loop_guard
+        shell: bash
+        run: |
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          if [ -z "$CHANGED" ]; then
+            echo "should_sync=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HAS_NON_README=false
+          while IFS= read -r f; do
+            case "$f" in
+              README.md|profile/README.md|docs/i18n/*) ;;
+              "") ;;
+              *) HAS_NON_README=true ;;
+            esac
+          done <<< "$CHANGED"
+          echo "should_sync=$HAS_NON_README" >> "$GITHUB_OUTPUT"
+
+      - name: Synthesize Bounded Auto-Sections & Monotonic METARANG-DOC-REV
+        if: steps.loop_guard.outputs.should_sync == 'true'
+        shell: bash
+        run: |
+          SYNC_SCRIPT="_ci_actions/scripts/post_merge_doc_sync.py"
+          if [ -f "scripts/post_merge_doc_sync.py" ]; then
+            SYNC_SCRIPT="scripts/post_merge_doc_sync.py"
+          fi
+          python3 "$SYNC_SCRIPT" --repo-root . --commit-sha "$GITHUB_SHA" --manifest-out /tmp/doc-sync-manifest.json
+          if [ -n "$(git status --porcelain README.md profile/README.md docs/i18n 2>/dev/null || true)" ]; then
+            git config user.name "metarang-governance[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md profile/README.md docs/i18n 2>/dev/null || true
+            git commit -s -m "docs(auto-sync): refresh bounded README sections & METARANG-DOC-REV [skip-doc-sync] [skip ci]"
+            git push origin "HEAD:${{ inputs.target_branch }}"
+          else
+            echo "No bounded README auto-section changes needed."
+          fi
+
+      - name: Notify Governance Registry (audit-engine / task-hub Repo_Readmes_Master)
+        if: steps.loop_guard.outputs.should_sync == 'true' && inputs.dispatch_registry_sync == true
+        env:
+          GOVERNANCE_SYNC_TOKEN: ${{ secrets.GOVERNANCE_SYNC_TOKEN }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const token = process.env.GOVERNANCE_SYNC_TOKEN || "";
+            if (!token) {
+              core.info("GOVERNANCE_SYNC_TOKEN not configured; skipping cross-repo registry dispatch.");
+              return;
+            }
+            const fs = require("fs");
+            const manifest = fs.existsSync("/tmp/doc-sync-manifest.json")
+              ? JSON.parse(fs.readFileSync("/tmp/doc-sync-manifest.json", "utf8"))
+              : {};
+            const resp = await fetch("https://api.github.com/repos/WORLD-OF-METARANG/audit-engine/dispatches", {
+              method: "POST",
+              headers: {
+                "Accept": "application/vnd.github+json",
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json",
+                "User-Agent": "WORLD-OF-METARANG-Post-Merge-Doc-Sync",
+              },
+              body: JSON.stringify({
+                event_type: "metarang-doc-sync",
+                client_payload: {
+                  repository: context.repo.repo,
+                  sha: context.sha,
+                  manifest,
+                },
+              }),
+            });
+            if (!resp.ok) {
+              core.warning(`Registry dispatch returned HTTP ${resp.status}`);
+            }

@@ -19,11 +19,19 @@ jobs:
       has_foundry: ${{ steps.scan.outputs.has_foundry }}
       has_python: ${{ steps.scan.outputs.has_python }}
       has_json_assets: ${{ steps.scan.outputs.has_json_assets }}
+      is_docs_only: ${{ steps.scan.outputs.is_docs_only }}
+      touches_readme: ${{ steps.scan.outputs.touches_readme }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Detect Repository Technology Stack
+        with:
+          fetch-depth: 0
+      - name: Detect Repository Technology Stack & Docs-Only PR Scope
         id: scan
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           echo "has_node=$( [ -f package.json ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
           echo "has_go=$( [ -f go.mod ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
@@ -31,10 +39,65 @@ jobs:
           echo "has_foundry=$( [ -f foundry.toml ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
           echo "has_python=$( ( [ -f pyproject.toml ] || [ -f requirements.txt ] ) && echo true || echo false )" >> "$GITHUB_OUTPUT"
           echo "has_json_assets=$( find . -maxdepth 3 -name '*.json' -o -name '*.geojson' | grep -q . && echo true || echo false )" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import os, re, subprocess
+          docs_re = re.compile(
+              r"^(?:README\.md|profile/README\.md|GEMINI\.md|AGENTS\.md|"
+              r"docs/i18n/README\.[a-z]{2,5}\.md|docs/tasks/[A-Za-z0-9._-]+/README\.md)$"
+          )
+          readme_re = re.compile(r"^(?:README\.md|profile/README\.md|docs/i18n/README\.[a-z]{2,5}\.md)$")
+          is_docs_only = False
+          touches_readme = False
+          if os.environ.get("EVENT_NAME") == "pull_request" and os.environ.get("BASE_SHA") and os.environ.get("HEAD_SHA"):
+              try:
+                  files = [
+                      p.strip() for p in subprocess.check_output(
+                          ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
+                          text=True,
+                      ).splitlines() if p.strip()
+                  ]
+                  if files:
+                      is_docs_only = all(docs_re.match(p) is not None for p in files)
+                      touches_readme = any(readme_re.match(p) is not None for p in files)
+              except Exception:
+                  is_docs_only = False
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"is_docs_only={'true' if is_docs_only else 'false'}\n")
+              fh.write(f"touches_readme={'true' if touches_readme else 'false'}\n")
+          print(f"is_docs_only={is_docs_only} touches_readme={touches_readme}")
+          PY
+
+  ci-docs-7lang-parity:
+    needs: detect-stack
+    if: github.event_name == 'pull_request' && (needs.detect-stack.outputs.is_docs_only == 'true' || needs.detect-stack.outputs.touches_readme == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Checkout ci-actions validator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Enforce 7-Language README Parity, Schema.org Microdata & Stale-PR Anti-Regression Guard
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          git fetch origin "${{ github.base_ref }}" --depth=1 || true
+          VALIDATOR="_ci_actions/scripts/validate_docs_7lang_parity.py"
+          if [ -f "scripts/validate_docs_7lang_parity.py" ]; then
+            VALIDATOR="scripts/validate_docs_7lang_parity.py"
+          fi
+          python3 "$VALIDATOR" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --base-ref "$BASE_REF"
 
   ci-node:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_node == 'true' && inputs.ci_profile != 'nextjs-isolated'
+    if: needs.detect-stack.outputs.has_node == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && inputs.ci_profile != 'nextjs-isolated'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,7 +143,7 @@ jobs:
 
   ci-golang:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_go == 'true'
+    if: needs.detect-stack.outputs.has_go == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,7 +157,7 @@ jobs:
 
   ci-php-laravel:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_php == 'true'
+    if: needs.detect-stack.outputs.has_php == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +172,7 @@ jobs:
 
   ci-solidity-foundry:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_foundry == 'true'
+    if: needs.detect-stack.outputs.has_foundry == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,7 +186,7 @@ jobs:
 
   ci-python:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_python == 'true'
+    if: needs.detect-stack.outputs.has_python == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,7 +201,7 @@ jobs:
 
   ci-assets-json-check:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_json_assets == 'true'
+    if: needs.detect-stack.outputs.has_json_assets == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,16 +229,28 @@ jobs:
           '
 
   ci-summary-gate:
-    needs: [detect-stack, ci-node, ci-golang, ci-php-laravel, ci-solidity-foundry, ci-python, ci-assets-json-check]
+    needs: [detect-stack, ci-docs-7lang-parity, ci-node, ci-golang, ci-php-laravel, ci-solidity-foundry, ci-python, ci-assets-json-check]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Enforce 100% Test Pass Hard Gate
+      - name: Enforce 100% Test & Docs-Parity Pass Hard Gate
         run: |
-          for res in "${{ needs.ci-node.result }}" "${{ needs.ci-golang.result }}" "${{ needs.ci-php-laravel.result }}" "${{ needs.ci-solidity-foundry.result }}" "${{ needs.ci-python.result }}" "${{ needs.ci-assets-json-check.result }}"; do
+          IS_DOCS_ONLY="${{ needs.detect-stack.outputs.is_docs_only }}"
+          DOCS_RES="${{ needs.ci-docs-7lang-parity.result }}"
+          echo "is_docs_only         : $IS_DOCS_ONLY"
+          echo "ci-docs-7lang-parity : $DOCS_RES"
+          if [ "${{ needs.detect-stack.result }}" != "success" ]; then
+            echo "::error::detect-stack did not succeed."
+            exit 1
+          fi
+          if [ "$IS_DOCS_ONLY" = "true" ] && [ "$DOCS_RES" != "success" ]; then
+            echo "::error::Docs-only PR requires blocking ci-docs-7lang-parity to succeed (got: $DOCS_RES)."
+            exit 1
+          fi
+          for res in "$DOCS_RES" "${{ needs.ci-node.result }}" "${{ needs.ci-golang.result }}" "${{ needs.ci-php-laravel.result }}" "${{ needs.ci-solidity-foundry.result }}" "${{ needs.ci-python.result }}" "${{ needs.ci-assets-json-check.result }}"; do
             if [ "$res" = "failure" ] || [ "$res" = "cancelled" ]; then
-              echo "One or more required CI test jobs failed."
+              echo "::error::One or more required CI test/parity jobs failed ($res)."
               exit 1
             fi
           done
-          echo "All applicable stack CI suites passed 100%."
+          echo "All applicable stack CI / docs-parity suites passed 100%."

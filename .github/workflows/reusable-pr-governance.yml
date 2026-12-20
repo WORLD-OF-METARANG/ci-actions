@@ -130,6 +130,60 @@ jobs:
             core.setOutput("linked_issue_number", issueNum);
             core.setOutput("linked_issue_repo", issueNum ? issueRepo : "");
 
+            // 5. Stale-PR README.md Anti-Regression Guard (monotonic METARANG-DOC-REV)
+            try {
+              const prFiles = await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                per_page: 100,
+              });
+              const docsOnlyRe = /^(?:README\.md|profile\/README\.md|GEMINI\.md|AGENTS\.md|docs\/i18n\/README\.[a-z]{2,5}\.md|docs\/tasks\/[A-Za-z0-9._-]+\/README\.md)$/;
+              const readmeRe = /^(?:README\.md|profile\/README\.md|docs\/i18n\/README\.[a-z]{2,5}\.md)$/;
+              const docRevRe = /<!--\s*METARANG-DOC-REV:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\s*\|\s*([A-Za-z0-9._-]+)\s*-->/;
+              const fileNames = prFiles.map(f => f.filename);
+              const isDocsOnlyPr = fileNames.length > 0 && fileNames.every(f => docsOnlyRe.test(f));
+              const touchedReadmes = fileNames.filter(f => readmeRe.test(f));
+              if (!isDocsOnlyPr && touchedReadmes.length > 0) {
+                for (const fp of touchedReadmes) {
+                  let baseText = "";
+                  let headText = "";
+                  try {
+                    const { data: baseFile } = await github.rest.repos.getContent({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      path: fp,
+                      ref: pr.base.ref,
+                    });
+                    if (baseFile && baseFile.content) {
+                      baseText = Buffer.from(baseFile.content, "base64").toString("utf8");
+                    }
+                  } catch (_) { continue; }
+                  const baseMatch = baseText.match(docRevRe);
+                  if (!baseMatch) continue;
+                  try {
+                    const { data: headFile } = await github.rest.repos.getContent({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      path: fp,
+                      ref: pr.head.sha,
+                    });
+                    if (headFile && headFile.content) {
+                      headText = Buffer.from(headFile.content, "base64").toString("utf8");
+                    }
+                  } catch (_) { headText = ""; }
+                  const headMatch = headText.match(docRevRe);
+                  if (!headMatch || headMatch[1] < baseMatch[1]) {
+                    errors.push(
+                      `**تضاد نسخه مستندات (\`METARANG-DOC-REV\`):** فایل \`${fp}\` در این PR قدیمی‌تر از \`${pr.base.ref}\` (${baseMatch[1]}) است. برای حفظ آخرین نسخه README روی \`main\`، اسکریپت \`python3 scripts/preserve_main_readme_on_lagging_pr.py\` را اجرا کنید.`
+                    );
+                  }
+                }
+              }
+            } catch (revErr) {
+              core.warning(`Stale-PR METARANG-DOC-REV check skipped: ${revErr.message}`);
+            }
+
             if (errors.length > 0) {
               const msg = [
                 "### ⛔ توقف مرج توسط گیت حاکمیتی WORLD-OF-METARANG (Governance Hard Gate)",
