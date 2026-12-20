@@ -214,6 +214,27 @@ jobs:
 
       - name: Fail workflow if any test suite failed
         if: always()
+        env:
+          OUTCOME_INSTALL: ${{ steps.install.outcome || 'skipped' }}
+          OUTCOME_PREPARE_ENV: ${{ steps.prepare-env.outcome || 'skipped' }}
+          OUTCOME_TEST_UNIT: ${{ steps.test-unit.outcome || 'skipped' }}
+          OUTCOME_TEST_INTEGRATION: ${{ steps.test-integration.outcome || 'skipped' }}
+          OUTCOME_TEST_COVERAGE: ${{ steps.test-coverage.outcome || 'skipped' }}
+          OUTCOME_VERIFY_COVERAGE: ${{ steps.verify-coverage.outcome || 'skipped' }}
+          OUTCOME_PREPARE_TRANSLATIONS: ${{ steps.prepare-translations.outcome || 'skipped' }}
+          OUTCOME_START_MOCK: ${{ steps.start-mock.outcome || 'skipped' }}
+          OUTCOME_BUILD: ${{ steps.build.outcome || 'skipped' }}
+          OUTCOME_PLAYWRIGHT_INSTALL: ${{ steps.playwright-install.outcome || 'skipped' }}
+          OUTCOME_TEST_E2E: ${{ steps.test-e2e.outcome || 'skipped' }}
+          OUTCOME_TEST_UI: ${{ steps.test-ui.outcome || 'skipped' }}
+          OUTCOME_TEST_FORMS: ${{ steps.test-forms.outcome || 'skipped' }}
+          OUTCOME_TEST_SECURITY: ${{ steps.test-security.outcome || 'skipped' }}
+          OUTCOME_TEST_TYPECHECK: ${{ steps.test-typecheck.outcome || 'skipped' }}
+          OUTCOME_TEST_LINT: ${{ steps.test-lint.outcome || 'skipped' }}
+          OUTCOME_BUILD_SEO_TRANSLATIONS: ${{ steps.build-seo-translations.outcome || 'skipped' }}
+          OUTCOME_TEST_SEO: ${{ steps.test-seo.outcome || 'skipped' }}
+          OUTCOME_TEST_SCHEMA: ${{ steps.test-schema.outcome || 'skipped' }}
+          OUTCOME_SCHEMA_BEACON: ${{ steps.schema-beacon.outcome || 'skipped' }}
         run: |
           required_steps=(
             install
@@ -240,26 +261,26 @@ jobs:
 
           for step in "${required_steps[@]}"; do
             case "$step" in
-              install) outcome="${{ steps.install.outcome || 'skipped' }}" ;;
-              prepare-env) outcome="${{ steps.prepare-env.outcome || 'skipped' }}" ;;
-              test-unit) outcome="${{ steps.test-unit.outcome || 'skipped' }}" ;;
-              test-integration) outcome="${{ steps.test-integration.outcome || 'skipped' }}" ;;
-              test-coverage) outcome="${{ steps.test-coverage.outcome || 'skipped' }}" ;;
-              verify-coverage) outcome="${{ steps.verify-coverage.outcome || 'skipped' }}" ;;
-              prepare-translations) outcome="${{ steps.prepare-translations.outcome || 'skipped' }}" ;;
-              start-mock) outcome="${{ steps.start-mock.outcome || 'skipped' }}" ;;
-              build) outcome="${{ steps.build.outcome || 'skipped' }}" ;;
-              playwright-install) outcome="${{ steps.playwright-install.outcome || 'skipped' }}" ;;
-              test-e2e) outcome="${{ steps.test-e2e.outcome || 'skipped' }}" ;;
-              test-ui) outcome="${{ steps.test-ui.outcome || 'skipped' }}" ;;
-              test-forms) outcome="${{ steps.test-forms.outcome || 'skipped' }}" ;;
-              test-security) outcome="${{ steps.test-security.outcome || 'skipped' }}" ;;
-              test-typecheck) outcome="${{ steps.test-typecheck.outcome || 'skipped' }}" ;;
-              test-lint) outcome="${{ steps.test-lint.outcome || 'skipped' }}" ;;
-              build-seo-translations) outcome="${{ steps.build-seo-translations.outcome || 'skipped' }}" ;;
-              test-seo) outcome="${{ steps.test-seo.outcome || 'skipped' }}" ;;
-              test-schema) outcome="${{ steps.test-schema.outcome || 'skipped' }}" ;;
-              schema-beacon) outcome="${{ steps.schema-beacon.outcome || 'skipped' }}" ;;
+              install) outcome="$OUTCOME_INSTALL" ;;
+              prepare-env) outcome="$OUTCOME_PREPARE_ENV" ;;
+              test-unit) outcome="$OUTCOME_TEST_UNIT" ;;
+              test-integration) outcome="$OUTCOME_TEST_INTEGRATION" ;;
+              test-coverage) outcome="$OUTCOME_TEST_COVERAGE" ;;
+              verify-coverage) outcome="$OUTCOME_VERIFY_COVERAGE" ;;
+              prepare-translations) outcome="$OUTCOME_PREPARE_TRANSLATIONS" ;;
+              start-mock) outcome="$OUTCOME_START_MOCK" ;;
+              build) outcome="$OUTCOME_BUILD" ;;
+              playwright-install) outcome="$OUTCOME_PLAYWRIGHT_INSTALL" ;;
+              test-e2e) outcome="$OUTCOME_TEST_E2E" ;;
+              test-ui) outcome="$OUTCOME_TEST_UI" ;;
+              test-forms) outcome="$OUTCOME_TEST_FORMS" ;;
+              test-security) outcome="$OUTCOME_TEST_SECURITY" ;;
+              test-typecheck) outcome="$OUTCOME_TEST_TYPECHECK" ;;
+              test-lint) outcome="$OUTCOME_TEST_LINT" ;;
+              build-seo-translations) outcome="$OUTCOME_BUILD_SEO_TRANSLATIONS" ;;
+              test-seo) outcome="$OUTCOME_TEST_SEO" ;;
+              test-schema) outcome="$OUTCOME_TEST_SCHEMA" ;;
+              schema-beacon) outcome="$OUTCOME_SCHEMA_BEACON" ;;
             esac
             echo "Required suite $step: $outcome"
             if [ "$outcome" != "success" ]; then

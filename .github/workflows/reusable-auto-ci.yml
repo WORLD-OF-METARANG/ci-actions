@@ -235,12 +235,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Enforce 100% Test & Docs-Parity Pass Hard Gate
+        env:
+          IS_DOCS_ONLY: ${{ needs.detect-stack.outputs.is_docs_only }}
+          DETECT_STACK_RES: ${{ needs.detect-stack.result }}
+          DOCS_RES: ${{ needs.ci-docs-7lang-parity.result }}
+          CI_NODE_RES: ${{ needs.ci-node.result }}
+          CI_GOLANG_RES: ${{ needs.ci-golang.result }}
+          CI_PHP_LARAVEL_RES: ${{ needs.ci-php-laravel.result }}
+          CI_SOLIDITY_FOUNDRY_RES: ${{ needs.ci-solidity-foundry.result }}
+          CI_PYTHON_RES: ${{ needs.ci-python.result }}
+          CI_ASSETS_JSON_RES: ${{ needs.ci-assets-json-check.result }}
         run: |
-          IS_DOCS_ONLY="${{ needs.detect-stack.outputs.is_docs_only }}"
-          DOCS_RES="${{ needs.ci-docs-7lang-parity.result }}"
           echo "is_docs_only         : $IS_DOCS_ONLY"
           echo "ci-docs-7lang-parity : $DOCS_RES"
-          if [ "${{ needs.detect-stack.result }}" != "success" ]; then
+          if [ "$DETECT_STACK_RES" != "success" ]; then
             echo "::error::detect-stack did not succeed."
             exit 1
           fi
@@ -248,7 +256,7 @@ jobs:
             echo "::error::Docs-only PR requires blocking ci-docs-7lang-parity to succeed (got: $DOCS_RES)."
             exit 1
           fi
-          for res in "$DOCS_RES" "${{ needs.ci-node.result }}" "${{ needs.ci-golang.result }}" "${{ needs.ci-php-laravel.result }}" "${{ needs.ci-solidity-foundry.result }}" "${{ needs.ci-python.result }}" "${{ needs.ci-assets-json-check.result }}"; do
+          for res in "$DOCS_RES" "$CI_NODE_RES" "$CI_GOLANG_RES" "$CI_PHP_LARAVEL_RES" "$CI_SOLIDITY_FOUNDRY_RES" "$CI_PYTHON_RES" "$CI_ASSETS_JSON_RES"; do
             if [ "$res" = "failure" ] || [ "$res" = "cancelled" ]; then
               echo "::error::One or more required CI test/parity jobs failed ($res)."
               exit 1

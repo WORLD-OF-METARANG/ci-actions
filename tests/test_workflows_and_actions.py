@@ -245,3 +245,67 @@ def test_post_merge_doc_sync_workflow_and_scripts():
     )
     assert "new-content" in updated and "old" not in updated
 
+
+def test_zero_run_shell_injection_expressions():
+    yaml_files = sorted(glob.glob(".github/workflows/*.yml") + glob.glob("actions/**/action.yml", recursive=True))
+    violations = []
+    for path in yaml_files:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        in_run = False
+        run_indent = 0
+        for idx, line in enumerate(lines, 1):
+            stripped = line.lstrip()
+            indent = len(line) - len(stripped)
+            if re.match(r"^-?\s*run:\s*", stripped):
+                in_run = True
+                run_indent = indent
+                if "${{" in line:
+                    violations.append(f"{path}:{idx}: {stripped}")
+                if not stripped.rstrip().endswith(("|", "|-", ">", ">-")):
+                    in_run = False
+            elif in_run:
+                if stripped and indent <= run_indent:
+                    in_run = False
+                elif "${{" in line:
+                    violations.append(f"{path}:{idx}: {stripped}")
+    assert not violations, "Direct ${{ ... }} interpolation inside run: shell blocks detected:\n - " + "\n - ".join(violations)
+
+
+def test_arbitration_quorum_gate_approve_and_veto():
+    wf_path = ".github/workflows/reusable-arbitration-gate.yml"
+    assert os.path.isfile(wf_path), "Missing reusable-arbitration-gate.yml"
+    doc = yaml.safe_load(Path(wf_path).read_text(encoding="utf-8"))
+    triggers = doc.get("on") or doc.get(True) or {}
+    assert "workflow_call" in triggers
+    assert "governance-arbitration-quorum" in doc.get("jobs", {})
+
+    arb_mod = runpy.run_path("scripts/arbitration_quorum_gate.py")
+    evaluate = arb_mod["evaluate_arbitration_quorum"]
+
+    # Case 1: Clean 5-arbiter APPROVE
+    clean = evaluate({
+        "repo": "task-hub",
+        "pr_title": "feat(governance): add arbitration council",
+        "pr_body": "- Task-UID: `MR-ARBITRATION-GATE-AND-MEDIA-FIX-01`\n- Linked Issue: Refs WORLD-OF-METARANG/task-hub#120\n- Citizen-ID: `HM-2000001`",
+        "is_bot": False,
+        "files": [{"filename": "worker/src/arbitration-council.js", "status": "added", "additions": 120, "deletions": 0, "patch": "+export function run() {}"}],
+        "concurrent_overlaps": [],
+    })
+    assert clean["verdict"] == "APPROVE"
+    assert clean["approved_count"] == 5
+    assert clean["veto_count"] == 0
+
+    # Case 2: Single-arbiter VETO on test deletion + missing # ref typo
+    vetoed = evaluate({
+        "repo": "task-hub",
+        "pr_title": "refactor(worker): drop test",
+        "pr_body": "- Task-UID: `MR-ARBITRATION-GATE-AND-MEDIA-FIX-01`\n- Refs WORLD-OF-METARANG/task-hub120",
+        "is_bot": False,
+        "files": [{"filename": "worker/tests/kv-shield.test.mjs", "status": "removed", "additions": 0, "deletions": 80, "patch": ""}],
+        "concurrent_overlaps": [],
+    })
+    assert vetoed["verdict"] == "VETO"
+    assert "arbiter:audit-engine" in vetoed["veto_arbiters"]
+    assert "arbiter:task-hub" in vetoed["veto_arbiters"]
+
+

@@ -1,0 +1,115 @@
+name: "MetaRang Core: Governance Arbitration Quorum (5-Vault Veto Gate)"
+
+on:
+  workflow_call:
+    outputs:
+      verdict:
+        description: "Aggregate arbitration verdict (APPROVE or VETO)"
+        value: ${{ jobs.governance-arbitration-quorum.outputs.verdict }}
+      veto_count:
+        description: "Number of control-plane arbiters casting VETO"
+        value: ${{ jobs.governance-arbitration-quorum.outputs.veto_count }}
+
+jobs:
+  governance-arbitration-quorum:
+    name: "governance-arbitration-quorum"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: write
+    outputs:
+      verdict: ${{ steps.evaluate.outputs.verdict }}
+      veto_count: ${{ steps.evaluate.outputs.veto_count }}
+    steps:
+      - name: Checkout ci-actions arbitration engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Collect Pull Request Evidence & Concurrent Overlap Context
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              fs.writeFileSync('arbitration-input.json', JSON.stringify({ repo: context.repo.repo, is_bot: true, files: [] }));
+              return;
+            }
+            const prFiles = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const myPaths = new Set(prFiles.map(f => f.filename));
+            const openPrs = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 20,
+            });
+            const concurrent_overlaps = [];
+            for (const other of openPrs.data || []) {
+              if (other.number === pr.number) continue;
+              try {
+                const otherFiles = await github.rest.pulls.listFiles({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: other.number,
+                  per_page: 100,
+                });
+                const shared = (otherFiles.data || [])
+                  .map(f => f.filename)
+                  .filter(fn => myPaths.has(fn) && !fn.startsWith('ledger/') && !fn.startsWith('contributors/'));
+                if (shared.length > 0) {
+                  concurrent_overlaps.push({ pr_number: other.number, files: shared });
+                }
+              } catch (_) {}
+            }
+            const isBot = pr.user?.type === 'Bot' || (pr.labels || []).some(l => l.name === 'automation:auto-merge');
+            fs.writeFileSync('arbitration-input.json', JSON.stringify({
+              repo: context.repo.repo,
+              pr_number: pr.number,
+              pr_title: pr.title || '',
+              pr_body: pr.body || '',
+              is_bot: isBot,
+              files: prFiles.map(f => ({
+                filename: f.filename,
+                status: f.status,
+                additions: f.additions,
+                deletions: f.deletions,
+                patch: f.patch || '',
+              })),
+              concurrent_overlaps,
+            }, null, 2));
+
+      - name: Evaluate 5-Vault Control-Plane Arbitration Council
+        id: evaluate
+        shell: bash
+        env:
+          ARBITRATION_INPUT_JSON: arbitration-input.json
+          ARBITRATION_OUTPUT_JSON: arbitration-output.json
+        run: |
+          set +e
+          python3 _ci_actions/scripts/arbitration_quorum_gate.py
+          EXIT_CODE=$?
+          set -e
+          python3 - <<'PY'
+          import json, os
+          out = {"verdict": "VETO", "veto_count": 1}
+          if os.path.isfile("arbitration-output.json"):
+              out = json.load(open("arbitration-output.json", encoding="utf-8"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"verdict={out.get('verdict', 'VETO')}\n")
+              fh.write(f"veto_count={out.get('veto_count', 1)}\n")
+          PY
+          exit "$EXIT_CODE"

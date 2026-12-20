@@ -96,15 +96,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           METARANG_IDENTITY_API_URL: ${{ vars.METARANG_IDENTITY_API_URL }}
+          MODEL_DIR: ${{ steps.detect.outputs.model_dir }}
+          TRACK: ${{ steps.detect.outputs.track }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.detect.outputs.issue_number }}
         run: |
           CMD=(python3 scripts/analyze_3d_model.py
-            --model-dir "${{ steps.detect.outputs.model_dir }}"
-            --track "${{ steps.detect.outputs.track }}"
-            --pr-number "${{ github.event.pull_request.number }}"
-            --github-actor "${{ github.actor }}"
+            --model-dir "$MODEL_DIR"
+            --track "$TRACK"
+            --pr-number "$PR_NUMBER"
+            --github-actor "$GH_ACTOR"
             --report-out analysis-report.md)
-          if [ -n "${{ steps.detect.outputs.issue_number }}" ]; then
-            CMD+=(--issue-url "https://github.com/${{ github.repository }}/issues/${{ steps.detect.outputs.issue_number }}")
+          if [ -n "$ISSUE_NUMBER" ]; then
+            CMD+=(--issue-url "https://github.com/${GH_REPOSITORY}/issues/${ISSUE_NUMBER}")
           fi
           "${CMD[@]}"
       - name: Post Analysis Report Comment on PR
