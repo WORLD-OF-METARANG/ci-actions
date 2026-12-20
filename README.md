@@ -1,4 +1,5 @@
 <!-- METARANG-7LANG-HEADER-START -->
+<!-- METARANG-DOC-REV: 2026-12-20T20:34:06Z | 12bb871959cd -->
 <div itemscope itemtype="https://schema.org/SoftwareSourceCode">
   <meta itemprop="name" content="WORLD-OF-METARANG / ci-actions" />
   <meta itemprop="codeRepository" content="https://github.com/WORLD-OF-METARANG/ci-actions" />
@@ -9,7 +10,7 @@
 
 ![Audit Version](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40-Repo Readiness](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operational Flows](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
-**Official Languages (7/7):** [English](README.md) · [فارسی](docs/i18n/README.fa.md) · [العربية](docs/i18n/README.ar.md) · [Русский](docs/i18n/README.ru.md) · [简体中文](docs/i18n/README.zh.md) · [Türkçe](docs/i18n/README.tr.md) · [日本語](docs/i18n/README.ja.md)
+**Official Languages (7/7):** [English](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/README.md) · [فارسی](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.fa.md) · [العربية](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ar.md) · [Русский](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ru.md) · [简体中文](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.zh.md) · [Türkçe](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.tr.md) · [日本語](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ja.md)
 
 > **Architectural Role (`devops-cybersecurity` · `REPO-003`):** Immutable Tier-0 Constitutional DevSecOps, Zero-Override CI/CD, and AI Red Team governance engine orchestrating all 40 **WORLD-OF-METARANG** repositories via the verified floating tag `@v2`.
 <!-- METARANG-7LANG-HEADER-END -->
