@@ -61,6 +61,8 @@ jobs:
       - name: Synthesize Bounded Auto-Sections & Monotonic METARANG-DOC-REV
         if: steps.loop_guard.outputs.should_sync == 'true'
         shell: bash
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
           SYNC_SCRIPT="_ci_actions/scripts/post_merge_doc_sync.py"
           if [ -f "scripts/post_merge_doc_sync.py" ]; then
@@ -72,7 +74,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add README.md profile/README.md docs/i18n 2>/dev/null || true
             git commit -s -m "docs(auto-sync): refresh bounded README sections & METARANG-DOC-REV [skip-doc-sync] [skip ci]"
-            git push origin "HEAD:${{ inputs.target_branch }}"
+            git push origin "HEAD:$TARGET_BRANCH"
           else
             echo "No bounded README auto-section changes needed."
           fi

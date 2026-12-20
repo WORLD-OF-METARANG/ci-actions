@@ -24,7 +24,7 @@ runs:
         python3 - << 'PYEOF'
         import os
         entries = [
-            ln.strip() for ln in open('.gitleaksignore', encoding='utf-8', errors='replace').splitlines()
+            ln.strip() for ln in open('.gitleaksignore', encoding='utf-8', errors='replace').read().splitlines()
             if ln.strip() and not ln.strip().startswith('#')
         ]
         if entries:

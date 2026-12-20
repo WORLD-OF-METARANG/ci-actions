@@ -86,9 +86,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_BRANCH: ${{ github.base_ref }}
           BASE_REF: origin/${{ github.base_ref }}
         run: |
-          git fetch origin "${{ github.base_ref }}" --depth=1 || true
+          git fetch origin "$BASE_BRANCH" --depth=1 || true
           VALIDATOR="_ci_actions/scripts/validate_docs_7lang_parity.py"
           if [ -f "scripts/validate_docs_7lang_parity.py" ]; then
             VALIDATOR="scripts/validate_docs_7lang_parity.py"
