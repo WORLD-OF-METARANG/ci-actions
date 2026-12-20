@@ -1,0 +1,45 @@
+# GEMINI.md — Canonical AI Agent & Gemini CLI Context (`WORLD-OF-METARANG/ci-actions` · `REPO-003`)
+
+> **Audit Release:** `AUDIT-v2026.12.19-R3` · **Baseline Commit:** `fab0cb9a3b7ce9c0eab16b868247a1d2af7e8708`  
+> **Forensic Vault Reference:** `WORLD-OF-METARANG/audit-engine/catalog/devops-cybersecurity/ci-actions/FORENSIC_DOSSIER.md`
+
+## 1. Repository Identity, 4D Taxonomy & Blast Radius
+- **Repository:** `WORLD-OF-METARANG/ci-actions` (`REPO-003` / operational alias `REPO-038`) · License `AGPL-3.0-only`
+- **Science Branch:** `devops-cybersecurity`
+- **Execution Plane:** `AI-Governance-Specs` (`declarative-schema-or-ci`)
+- **Criticality Tier:** `Tier-0-Constitutional` (`81%` Audit Readiness Score)
+- **Source Footprint:** `56` tracked files, `3,009` source/workflow LOC (`3,210` total code LOC), `2` test file(s) (`5` test cases), **`44` indexed symbols**.
+- **Atomic-Lock Peers:** `task-hub`, `github-bale-router`, `security-http3-api`, `audit-engine`, `.github`, `code-graph`.
+
+## 2. Ground-Truth Module Boundaries & Active Security Alerts
+- **`.github/workflows/ci-and-floating-tag.yml` (`38` LOC, `workflow`):** `CI-for-CI Tests & Floating Major Tag (@v2)`
+- **`.github/workflows/daily-matrix-audit.yml` (`145` LOC, `workflow`):** `Daily Org CI Matrix Audit, Retry & Auto-Issue`
+- **`.github/workflows/metarang-core.yml` (`60` LOC, `workflow`):** `MetaRang Unified Governance & CI`
+- **`.github/workflows/reusable-ai-spec-gate.yml` (`238` LOC, `workflow`):** `MetaRang Core: Gemini AI Spec Hard Gate & KPI Evaluator`
+- **`.github/workflows/reusable-auto-ci.yml` (`181` LOC, `workflow`):** `MetaRang Core: Zero-Touch Auto-Detect Stack CI`
+- **`.github/workflows/reusable-domain-pr-gates.yml` (`240` LOC, `workflow`):** `MetaRang Core: Domain-Specific PR Gates (3D V5.0 & UI/UX Guard)`
+- **`.github/workflows/reusable-issue-guard.yml` (`33` LOC, `workflow`):** `MetaRang Bug-Only Issue Guard`
+- **`.github/workflows/reusable-nextjs-code-quality.yml` (`135` LOC, `workflow`):** `MetaRang Reusable: Next.js Code Quality (ESLint, Knip, jscpd & Mocked Build)`
+- **`.github/workflows/reusable-nextjs-google-rich-results.yml` (`63` LOC, `workflow`):** `MetaRang Reusable: Google Search Console Rich Results Inspection`
+- **`.github/workflows/reusable-nextjs-isolated-tests.yml` (`302` LOC, `workflow`):** `MetaRang Reusable: Next.js Isolated Test Suite`
+- **`.github/workflows/reusable-nextjs-lighthouse.yml` (`131` LOC, `workflow`):** `MetaRang Reusable: Next.js Lighthouse Performance Tests`
+- **`.github/workflows/reusable-pr-governance.yml` (`156` LOC, `workflow`):** `MetaRang Core: PR Governance & Mandatory Policy Gate`
+- **`.github/workflows/reusable-security-gate.yml` (`207` LOC, `workflow`):** `MetaRang Reusable Security Gate`
+- **`.github/workflows/reusable-semantic-release.yml` (`49` LOC, `workflow`):** `MetaRang Core: Automated Semantic Release`
+
+### Active Forensic Alerts (`AUDIT-v2026.12.19-R3`)
+- **`SEC-CI-01` (HIGH)** — `actions/scan-secrets/action.yml:13-17`: Downloads `gitleaks_8.21.2_linux_x64.tar.gz` via `curl -sSL` and installs it to `/usr/local/bin/gitleaks` without verifying its SHA-256 tarball checksum.
+- **`SEC-CI-02` (HIGH)** — `configs/gitleaks.toml:20-25`: Global allowlist exempts `^\.github/workflows/` and `^docs/` across all 40 repositories, creating a blind spot if secrets are leaked in workflow YAML or documentation files.
+- **`SEC-CI-03` (MEDIUM)** — `configs/semgrep-custom-rules.yml:52`: Rule `metarang-github-actions-unpinned-external-action` uses `severity: WARNING` instead of `ERROR`, allowing mutable third-party tags in consumer workflows to avoid hard-failing Semgrep.
+- **`SEC-CI-04` (MEDIUM)** — `.github/workflows/metarang-core.yml:16-20`: Top-level `permissions` grants broad `write` scopes (`contents`, `pull-requests`, `issues`, `security-events`) globally instead of least-privilege per-job permissions.
+
+## 3. Mandatory Verification & Governance Workflow
+- **No Direct Main Commits:** Every change requires an approved `WORLD-OF-METARANG/task-hub` `Task-UID`, DCO sign-off (`git commit -s`), valid `Citizen-ID`, and `Closes WORLD-OF-METARANG/ci-actions#<issue>`.
+- **Mandatory Local Verification Command:**
+  ```bash
+  python3 -m pytest -v tests/
+  ```
+- **Zero-Override Invariants:** Enforce LF line endings, 40-char Commit SHA pinning for all third-party GitHub Actions, SHA-256 digests (`hashlib.sha256`), and zero inline SAST or secret-scanner bypass annotations.
+
+## 4. Autonomous Gemini CLI & MCP Tooling
+- Inspect `code-graph/snapshots/repos/ci-actions.symbols.json` and call `get_repo_evidence_pack("ci-actions")` on `audit-engine/mcp/polyrepo-stdio-server.mjs` or `dev_get_repo_topology_impact` on `ai-mcp-server` (`/mcp/dev`) before changing any contract, workflow, or policy boundary.
