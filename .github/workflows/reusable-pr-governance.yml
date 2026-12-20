@@ -83,7 +83,12 @@ jobs:
               : [];
             const taskUid = uidTokens.join(",");
 
-            const issueRegex = /(?:Closes|Fixes|Resolves)\s+\[?(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)\]?(?:\([^)]*\))?/gi;
+            const missingHashRef = body.match(/(?:Closes|Fixes|Resolves|Refs)\s+(?:WORLD-OF-METARANG\/)?task-hub(\d+)\b/i);
+            if (missingHashRef) {
+              errors.push(`**فرمت ارجاع ایشو نامعتبر است (نبود \`#\`):** عبارت \`WORLD-OF-METARANG/task-hub${missingHashRef[1]}\` باید به صورت \`Refs WORLD-OF-METARANG/task-hub#${missingHashRef[1]}\` یا \`Closes WORLD-OF-METARANG/task-hub#${missingHashRef[1]}\` نوشته شود.`);
+            }
+
+            const issueRegex = /(?:Closes|Fixes|Resolves|Refs)\s+\[?(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)\]?(?:\([^)]*\))?/gi;
             const linkedMatches = [...body.matchAll(issueRegex)];
             const issueRepo = (linkedMatches.length > 0 && linkedMatches[0][1]) ? linkedMatches[0][1] : context.repo.repo;
             const issueNum = linkedMatches.map(m => m[2]).join(",");

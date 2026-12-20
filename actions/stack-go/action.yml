@@ -113,16 +113,17 @@ runs:
     - name: Enforce Go Security Gate Verdict
       if: always()
       shell: bash
+      env:
+        HAS_MODULES: ${{ steps.discover.outputs.has_modules }}
+        V_EC: ${{ steps.go_scans.outputs.vuln_exit_code || 'N/A' }}
+        G_EC: ${{ steps.go_scans.outputs.gosec_exit_code || 'N/A' }}
+        D_EC: ${{ steps.go_scans.outputs.docker_go_exit_code || '0' }}
+        O_EC: ${{ steps.go_scans.outputs.overall_exit_code || 'N/A' }}
       run: |
-        if [ "${{ steps.discover.outputs.has_modules }}" != "true" ]; then
+        if [ "$HAS_MODULES" != "true" ]; then
           echo "No go.mod files found; skipping Go security checks."
           exit 0
         fi
-
-        V_EC="${{ steps.go_scans.outputs.vuln_exit_code || 'N/A' }}"
-        G_EC="${{ steps.go_scans.outputs.gosec_exit_code || 'N/A' }}"
-        D_EC="${{ steps.go_scans.outputs.docker_go_exit_code || '0' }}"
-        O_EC="${{ steps.go_scans.outputs.overall_exit_code || 'N/A' }}"
 
         FAILED=0
         if [ "$V_EC" = "3" ]; then
