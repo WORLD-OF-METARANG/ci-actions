@@ -159,8 +159,8 @@ jobs:
 
           errors = []
           design_roots = ("01-external-index/", "02-internal-index/", "03-3d-environments/")
-          system_exempt = (".github/", "05-contributors/", "00-design-system/tokens/", ".gitattributes")
-          allowed_names = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "CODEOWNERS", "PULL_REQUEST_TEMPLATE.md", "ISSUE-STANDARD.md", "TEMPLATE-contributor.json", ".gitkeep", ".gitattributes"}
+          system_exempt = (".github/", "05-contributors/", "00-design-system/tokens/", ".gitattributes", "docs/i18n/", "docs/tasks/", "GEMINI.md", "AGENTS.md")
+          allowed_names = {"README.md", "GEMINI.md", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "CODEOWNERS", "PULL_REQUEST_TEMPLATE.md", "ISSUE-STANDARD.md", "TEMPLATE-contributor.json", ".gitkeep", ".gitattributes"}
           allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".json", ".glb", ".fbx", ".md"}
           touches_design = False
 

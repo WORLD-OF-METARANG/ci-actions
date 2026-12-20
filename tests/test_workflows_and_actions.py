@@ -188,3 +188,60 @@ def test_nextjs_reusable_workflows():
         jobs = doc.get("jobs", {})
         for forbidden_dup in ("semgrep", "gitleaks", "osv"):
             assert forbidden_dup not in jobs, f"{path} must not duplicate security-gate scanner '{forbidden_dup}'"
+
+
+def test_docs_only_filter_and_7lang_parity_validator():
+    mod = runpy.run_path("scripts/validate_docs_7lang_parity.py")
+    is_docs_only_paths = mod["is_docs_only_paths"]
+    validate_readme_header = mod["validate_readme_header"]
+    validate_rtl_file = mod["validate_rtl_file"]
+    extract_doc_rev = mod["extract_doc_rev"]
+
+    assert is_docs_only_paths(["README.md", "GEMINI.md", "AGENTS.md", "docs/i18n/README.fa.md", "docs/tasks/MR-DOCS-01/README.md"]) is True
+    assert is_docs_only_paths(["profile/README.md", "docs/i18n/README.ja.md"]) is True
+    assert is_docs_only_paths(["README.md", "src/index.ts"]) is False
+    assert is_docs_only_paths(["README.md", ".github/workflows/metarang-core.yml"]) is False
+    assert is_docs_only_paths([]) is False
+
+    valid_header = """<!-- METARANG-7LANG-HEADER-START -->
+<!-- METARANG-DOC-REV: 2026-12-20T20:00:00Z | abc1234 -->
+<div itemscope itemtype="https://schema.org/SoftwareSourceCode">
+  <meta itemprop="name" content="WORLD-OF-METARANG / test-repo" />
+</div>
+
+![Audit Version](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![Readiness](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![Flows](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+
+**Official Languages (7/7):** [English](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/README.md) · [فارسی](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/docs/i18n/README.fa.md) · [العربية](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/docs/i18n/README.ar.md) · [Русский](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/docs/i18n/README.ru.md) · [简体中文](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/docs/i18n/README.zh.md) · [Türkçe](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/docs/i18n/README.tr.md) · [日本語](https://github.com/WORLD-OF-METARANG/test-repo/blob/main/docs/i18n/README.ja.md)
+
+> **Architectural Role (`devops-cybersecurity` · `REPO-001`):** Test repo description.
+<!-- METARANG-7LANG-HEADER-END -->
+"""
+    assert validate_readme_header(valid_header, "README.md") == []
+    assert extract_doc_rev(valid_header) == ("2026-12-20T20:00:00Z", "abc1234")
+
+    unclosed = valid_header.replace("</div>", "")
+    assert any("unclosed" in e for e in validate_readme_header(unclosed, "README.md"))
+
+    assert validate_rtl_file('<div dir="rtl">سلام</div>', "docs/i18n/README.fa.md") == []
+    assert validate_rtl_file("<div>سلام</div>", "docs/i18n/README.fa.md")
+
+
+def test_post_merge_doc_sync_workflow_and_scripts():
+    wf_path = ".github/workflows/reusable-post-merge-doc-sync.yml"
+    assert os.path.isfile(wf_path), "Missing reusable-post-merge-doc-sync.yml"
+    content = Path(wf_path).read_text(encoding="utf-8")
+    assert "[skip-doc-sync]" in content, "reusable-post-merge-doc-sync.yml must guard against doc-sync loops"
+    doc = yaml.safe_load(content)
+    triggers = doc.get("on") or doc.get(True) or {}
+    assert "workflow_call" in triggers
+
+    sync_mod = runpy.run_path("scripts/post_merge_doc_sync.py")
+    stamped = sync_mod["stamp_doc_rev"]("<!-- METARANG-7LANG-HEADER-START -->\nBody", "2026-12-20T20:00:00Z", "deadbeef")
+    assert "METARANG-DOC-REV: 2026-12-20T20:00:00Z | deadbeef" in stamped
+    updated = sync_mod["replace_bounded_section"](
+        "A\n<!-- METARANG-AUTO-SECTION:RECENT_DELIVERIES:START -->\nold\n<!-- METARANG-AUTO-SECTION:RECENT_DELIVERIES:END -->\nB",
+        "RECENT_DELIVERIES",
+        "new-content",
+    )
+    assert "new-content" in updated and "old" not in updated
+

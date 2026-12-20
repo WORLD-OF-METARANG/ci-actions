@@ -29,11 +29,14 @@ jobs:
       is_unity: ${{ steps.stack.outputs.is_unity }}
       is_python: ${{ steps.stack.outputs.is_python }}
       primary_stack: ${{ steps.stack.outputs.primary_stack }}
+      is_docs_only: ${{ steps.docs_filter.outputs.is_docs_only }}
     steps:
       - name: Checkout target repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Checkout ci-actions engine
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
@@ -49,6 +52,37 @@ jobs:
               sys.exit(1)
           print("Zero-Override Security Policy verified for", cfg.get("organization"))
           '
+      - name: Detect Strict Docs-Only PR Scope
+        id: docs_filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          docs_re = re.compile(
+              r"^(?:README\.md|profile/README\.md|GEMINI\.md|AGENTS\.md|"
+              r"docs/i18n/README\.[a-z]{2,5}\.md|docs/tasks/[A-Za-z0-9._-]+/README\.md)$"
+          )
+          is_docs_only = False
+          if os.environ.get("EVENT_NAME") == "pull_request" and os.environ.get("BASE_SHA") and os.environ.get("HEAD_SHA"):
+              try:
+                  files = [
+                      p.strip() for p in subprocess.check_output(
+                          ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
+                          text=True,
+                      ).splitlines() if p.strip()
+                  ]
+                  if files:
+                      is_docs_only = all(docs_re.match(p) is not None for p in files)
+              except Exception:
+                  is_docs_only = False
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"is_docs_only={'true' if is_docs_only else 'false'}\n")
+          print(f"security-gate is_docs_only={is_docs_only}")
+          PY
       - name: Detect Project Stack
         id: stack
         uses: ./_ci_actions/actions/detect-stack
@@ -57,11 +91,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository (full history for PR diff)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Checkout ci-actions engine
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
@@ -72,14 +106,16 @@ jobs:
           config_path: _ci_actions/configs/gitleaks.toml
 
   scan-sast:
+    needs: detect-stack
+    if: needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository (full history for PR diff audit)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Checkout ci-actions engine
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
@@ -90,12 +126,14 @@ jobs:
           custom_rules_path: _ci_actions/configs/semgrep-custom-rules.yml
 
   scan-deps:
+    needs: detect-stack
+    if: needs.detect-stack.outputs.is_docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Checkout ci-actions engine
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
@@ -105,13 +143,13 @@ jobs:
 
   stack-security:
     needs: detect-stack
-    if: needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true'
+    if: needs.detect-stack.outputs.is_docs_only != 'true' && (needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Checkout ci-actions engine
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
@@ -156,10 +194,10 @@ jobs:
           fi
       - name: Checkout target repository
         if: steps.check_key.outputs.has_key == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Checkout ci-actions engine
         if: steps.check_key.outputs.has_key == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
           ref: v2
@@ -183,6 +221,8 @@ jobs:
       - name: Evaluate Aggregate Security Gate Results
         shell: bash
         run: |
+          IS_DOCS_ONLY="${{ needs.detect-stack.outputs.is_docs_only }}"
+          echo "is_docs_only   : $IS_DOCS_ONLY"
           echo "detect-stack   : ${{ needs.detect-stack.result }}"
           echo "scan-secrets   : ${{ needs.scan-secrets.result }}"
           echo "scan-sast      : ${{ needs.scan-sast.result }}"
@@ -190,12 +230,28 @@ jobs:
           echo "stack-security : ${{ needs.stack-security.result }}"
           echo "ai-redteam     : ${{ needs.ai-redteam.result }}"
 
-          for res in "${{ needs.detect-stack.result }}" "${{ needs.scan-secrets.result }}" "${{ needs.scan-sast.result }}" "${{ needs.scan-deps.result }}"; do
+          for res in "${{ needs.detect-stack.result }}" "${{ needs.scan-secrets.result }}"; do
             if [ "$res" != "success" ]; then
               echo "::error::Mandatory core security scan did not succeed ($res). Merge is blocked."
               exit 1
             fi
           done
+
+          if [ "$IS_DOCS_ONLY" = "true" ]; then
+            for doc_skip_res in "${{ needs.scan-sast.result }}" "${{ needs.scan-deps.result }}"; do
+              if [ "$doc_skip_res" != "success" ] && [ "$doc_skip_res" != "skipped" ]; then
+                echo "::error::Security scan failed on docs-only PR ($doc_skip_res). Merge is blocked."
+                exit 1
+              fi
+            done
+          else
+            for code_res in "${{ needs.scan-sast.result }}" "${{ needs.scan-deps.result }}"; do
+              if [ "$code_res" != "success" ]; then
+                echo "::error::Mandatory code SAST/SCA scan did not succeed ($code_res). Merge is blocked."
+                exit 1
+              fi
+            done
+          fi
 
           for opt_res in "${{ needs.stack-security.result }}" "${{ needs.ai-redteam.result }}"; do
             if [ "$opt_res" != "success" ] && [ "$opt_res" != "skipped" ]; then
