@@ -121,7 +121,7 @@ AUTH_CORS_CSP_RE = re.compile(
     re.IGNORECASE,
 )
 CONTRACT_SURFACE_FILE_RE = re.compile(
-    r"(?:^|/)(?:routes?|router|handlers?|controllers?|api|dto|models?|schemas?|contracts?|proto|openapi|abis?|sdk|src/contracts|src/sso|src/i18n|lang|middleware|cors|auth|next\.config)\b|\.(?:proto|sol)$",
+    r"(?:^|/)(?:routes?|router|handlers?|controllers?|openapi|proto|abis?|contracts?|dto|schemas?|src/contracts|src/sso|src/web3|src/i18n|lang|middleware/(?:auth|cors)|cors|next\.config)(?:/|\.[a-z0-9]+$)|\.(?:proto|sol)$",
     re.IGNORECASE,
 )
 TEST_OR_DOC_FILE_RE = re.compile(
