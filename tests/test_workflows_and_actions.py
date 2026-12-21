@@ -309,3 +309,95 @@ def test_arbitration_quorum_gate_approve_and_veto():
     assert "arbiter:task-hub" in vetoed["veto_arbiters"]
 
 
+def test_arbitration_bugfix_requires_regression_test():
+    arb_mod = runpy.run_path("scripts/arbitration_quorum_gate.py")
+    evaluate = arb_mod["evaluate_arbitration_quorum"]
+    base_body = (
+        "- Task-UID: `MR-MEDIA-DEDUP-AND-REGRESSION-GUARD-01`\n"
+        "- Linked Issue: Refs WORLD-OF-METARANG/task-hub#124\n"
+        "- Citizen-ID: `HM-2000001`"
+    )
+
+    # 1. Bugfix PR WITH regression test file -> APPROVE
+    passing_bugfix = evaluate({
+        "repo": "github-bale-router",
+        "pr_title": "fix(media): deduplicate RPC and webhook discussion cards",
+        "pr_body": base_body,
+        "pr_head_ref": "fix/mr-media-dedup-regression-guard-01",
+        "pr_labels": ["bug", "domain:devops"],
+        "is_bot": False,
+        "files": [
+            {"filename": "worker.js", "status": "modified", "additions": 45, "deletions": 12, "patch": "+const lock = true;"},
+            {"filename": "tests/router.test.mjs", "status": "modified", "additions": 60, "deletions": 0, "patch": "+it('dedups #144', () => {});"},
+        ],
+        "concurrent_overlaps": [],
+    })
+    assert passing_bugfix["verdict"] == "APPROVE"
+    assert passing_bugfix["approved_count"] == 5
+
+    # 2. Bugfix PR via `bug` label modifying runtime code WITHOUT test -> VETO by arbiter:audit-engine
+    veto_by_label = evaluate({
+        "repo": "task-hub",
+        "pr_title": "chore(media): patch dedup key",
+        "pr_body": base_body,
+        "pr_head_ref": "chore/patch-dedup",
+        "pr_labels": ["bug"],
+        "is_bot": False,
+        "files": [
+            {"filename": "worker/src/staged-publication-queue.js", "status": "modified", "additions": 10, "deletions": 2, "patch": "+const x = 1;"},
+        ],
+        "concurrent_overlaps": [],
+    })
+    assert veto_by_label["verdict"] == "VETO"
+    assert "arbiter:audit-engine" in veto_by_label["veto_arbiters"]
+
+    # 3. Bugfix PR via `fix/` branch modifying Go/Solidity/TS runtime WITHOUT test -> VETO by arbiter:audit-engine
+    veto_by_branch = evaluate({
+        "repo": "core-microservices",
+        "pr_title": "refactor(auth): adjust token check",
+        "pr_body": base_body,
+        "pr_head_ref": "fix/token-race",
+        "pr_labels": [],
+        "is_bot": False,
+        "files": [
+            {"filename": "internal/auth/handler.go", "status": "modified", "additions": 8, "deletions": 3, "patch": "+// fix"},
+        ],
+        "concurrent_overlaps": [],
+    })
+    assert veto_by_branch["verdict"] == "VETO"
+    assert "arbiter:audit-engine" in veto_by_branch["veto_arbiters"]
+
+    # 4. Bugfix PR via `fix(...)` title modifying Python runtime WITHOUT test -> VETO by arbiter:audit-engine
+    veto_by_title = evaluate({
+        "repo": "ci-actions",
+        "pr_title": "fix(arbitration): tighten runtime guard",
+        "pr_body": base_body,
+        "pr_head_ref": "feat/misc",
+        "pr_labels": [],
+        "is_bot": False,
+        "files": [
+            {"filename": "scripts/validate_docs_7lang_parity.py", "status": "modified", "additions": 4, "deletions": 1, "patch": "+x = 1"},
+        ],
+        "concurrent_overlaps": [],
+    })
+    assert veto_by_title["verdict"] == "VETO"
+    assert "arbiter:audit-engine" in veto_by_title["veto_arbiters"]
+
+    # 5. Docs-only fix PR (no runtime code changed) -> APPROVE (no regression test required)
+    docs_only_fix = evaluate({
+        "repo": "task-hub",
+        "pr_title": "fix(docs): correct typo in README",
+        "pr_body": base_body,
+        "pr_head_ref": "fix/readme-typo",
+        "pr_labels": ["bug", "documentation"],
+        "is_bot": False,
+        "files": [
+            {"filename": "README.md", "status": "modified", "additions": 2, "deletions": 2, "patch": "+fixed"},
+        ],
+        "concurrent_overlaps": [],
+    })
+    assert docs_only_fix["verdict"] == "APPROVE"
+    assert docs_only_fix["approved_count"] == 5
+
+
+
