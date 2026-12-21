@@ -99,9 +99,9 @@ CLIENT_CONSUMER_REPOS = frozenset({
 
 ROUTE_PATTERNS = (
     # Go Gin / Echo / Fiber / Chi / net/http
-    re.compile(r"""\.(GET|POST|PUT|PATCH|DELETE|Handle|HandleFunc)\s*\(\s*["']([^"']+)["']""", re.IGNORECASE),
+    re.compile(r"""\.(GET|POST|PUT|PATCH|DELETE|Handle|HandleFunc)\s*\(\s*["'](/[^"']*)["']""", re.IGNORECASE),
     # Laravel Route::get('/path', ...)
-    re.compile(r"""Route::(get|post|put|patch|delete|any)\s*\(\s*['"]([^'"]+)['"]""", re.IGNORECASE),
+    re.compile(r"""Route::(get|post|put|patch|delete|any)\s*\(\s*['"](/[^'"]*)['"]""", re.IGNORECASE),
     # OpenAPI YAML path keys
     re.compile(r"""^\s*(/[a-zA-Z0-9_./{}-]+)\s*:\s*$"""),
 )
