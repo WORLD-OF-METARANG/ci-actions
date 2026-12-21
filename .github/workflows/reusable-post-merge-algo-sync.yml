@@ -1,0 +1,103 @@
+name: "MetaRang Core: Post-Merge Algorithm Registry Sync"
+
+on:
+  workflow_call:
+    inputs:
+      target_branch:
+        description: "Default branch being synced (default: main)"
+        required: false
+        type: string
+        default: "main"
+    secrets:
+      GOVERNANCE_SYNC_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch-algorithm-sync:
+    name: "Detect Algorithm Drift & Dispatch algorithm-registry-sync"
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-doc-sync]') && github.event.repository.name != 'core-algorithms'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Compute changed runtime files since HEAD~1
+        id: diff
+        shell: bash
+        run: |
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null | paste -sd ',' - || true)
+          echo "changed_csv=${CHANGED}" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch algorithm-registry-sync to core-algorithms when impacted
+        if: steps.diff.outputs.changed_csv != ''
+        env:
+          GOVERNANCE_SYNC_TOKEN: ${{ secrets.GOVERNANCE_SYNC_TOKEN }}
+          CHANGED_CSV: ${{ steps.diff.outputs.changed_csv }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const token = process.env.GOVERNANCE_SYNC_TOKEN || "";
+            const changedFiles = String(process.env.CHANGED_CSV || "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (!changedFiles.length) return;
+
+            let registeredPaths = new Set();
+            try {
+              const resp = await fetch(
+                "https://raw.githubusercontent.com/WORLD-OF-METARANG/core-algorithms/main/catalog/algorithms-registry.json",
+                { headers: { "User-Agent": "WORLD-OF-METARANG-Post-Merge-Algo-Sync" } }
+              );
+              if (resp.ok) {
+                const reg = await resp.json();
+                for (const entry of reg.algorithms || []) {
+                  if (String(entry.source_repo || "").toLowerCase() === context.repo.repo.toLowerCase()) {
+                    registeredPaths.add(String(entry.file_path || ""));
+                  }
+                }
+              }
+            } catch (_) {}
+
+            const algoPathRe = /(algorithm|pricing|scoring|scheduler|allocator|arbiter|sanitiz|limiter|vesting|treasury|metrics|pipeline|synthesizer|had[-_]?e[-_]?tasar)/i;
+            const impacted = changedFiles.filter(
+              (f) => registeredPaths.has(f) || (algoPathRe.test(f) && !f.endsWith(".md"))
+            );
+            if (!impacted.length) {
+              core.info(`No registered or candidate algorithm files changed in ${context.repo.repo}.`);
+              return;
+            }
+            if (!token) {
+              core.info(`GOVERNANCE_SYNC_TOKEN not configured; impacted algorithms detected (${impacted.join(", ")}) but dispatch skipped.`);
+              return;
+            }
+            const dispatchResp = await fetch("https://api.github.com/repos/WORLD-OF-METARANG/core-algorithms/dispatches", {
+              method: "POST",
+              headers: {
+                "Accept": "application/vnd.github+json",
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json",
+                "User-Agent": "WORLD-OF-METARANG-Post-Merge-Algo-Sync",
+              },
+              body: JSON.stringify({
+                event_type: "algorithm-registry-sync",
+                client_payload: {
+                  repository: context.repo.repo,
+                  sha: context.sha,
+                  ref: process.env.TARGET_BRANCH || "main",
+                  changed_files: impacted,
+                  changed_files_csv: impacted.join(","),
+                },
+              }),
+            });
+            if (!dispatchResp.ok) {
+              core.warning(`core-algorithms dispatch returned HTTP ${dispatchResp.status}`);
+            } else {
+              core.info(`Dispatched algorithm-registry-sync for ${context.repo.repo}: ${impacted.join(", ")}`);
+            }

@@ -1,7 +1,13 @@
 # WORLD-OF-METARANG / ci-actions — AI-Native Architecture & Refactor Manifesto
 
+## 0. Autonomous Preflight Bootloader (Self-Discovering Governance Context)
+Before designing, editing, or opening Pull Requests in `WORLD-OF-METARANG/ci-actions`, run live preflight discovery to load the Living Governance Constitution, active arbiter rule IDs, contract consumers, and registered core algorithms:
+- **Local CLI Preflight:** `python3 ../task-hub/scripts/metarang_preflight.py --repos ci-actions`
+- **Edge MCP Tool (`/mcp/dev`):** `metarang_get_live_governance_context({ "repos": ["ci-actions"] })`
+- **Living Constitution:** `WORLD-OF-METARANG/executive-specs/constitution/governance-constitution.json`
+
 ## 1. Mission & Hyperscale Target
-`WORLD-OF-METARANG/ci-actions` (License: `GNU AGPL-3.0`) is the immutable central DevSecOps, Governance, and CI/CD engine orchestrating all 35+ open-source repositories of the MetaRang ecosystem via the floating tag `@v2`.
+`WORLD-OF-METARANG/ci-actions` (License: `GNU AGPL-3.0`) is the immutable central DevSecOps, Governance, and CI/CD engine orchestrating all active open-source repositories of the MetaRang ecosystem (dynamically resolved from `task-hub/schema/repo-registry.json`) via the floating tag `@v2`.
 - **Target Scale:** Hundreds of millions of concurrent global citizens and open-source contributors.
 - **Core Philosophy:** Self-evolving infrastructure governed by transparent public decisions (`Public-Decision-DAO`), deterministic `Zero-Override` security, and zero human bottlenecks.
 

@@ -20,6 +20,7 @@ If ANY arbiter casts a VETO, the aggregate verdict is VETO (blocking merge).
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -386,34 +387,52 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
 
     # 2. arbiter:ci-actions
     ci_findings: list[str] = []
+    ci_rule_codes: list[str] = []
     for f in files:
         fname = str(f.get("filename") or "")
         status = str(f.get("status") or "")
         patch = str(f.get("patch") or "")
         if status == "removed" and SECURITY_GUARD_PATH_RE.match(fname):
+            ci_rule_codes.append("CI-01")
             ci_findings.append(f"Removed mandatory governance/security file `{fname}`.")
         added_lines = _extract_added_lines(patch)
         if fname.startswith(".github/workflows/") or fname.startswith("actions/"):
             for ln in added_lines:
                 if "secrets: inherit" in ln.lower():
+                    ci_rule_codes.append("CI-02")
                     ci_findings.append(f"`{fname}` introduces forbidden `secrets: inherit`.")
                 if re.search(r"^\s*-?\s*uses:\s*[^@\s]+@(?:main|master|v\d+(?:\.\d+)*)\b", ln) and "WORLD-OF-METARANG/ci-actions/" not in ln and "./" not in ln:
+                    ci_rule_codes.append("CI-03")
                     ci_findings.append(f"`{fname}` adds unpinned 3rd-party action (40-char SHA required): `{ln.strip()}`.")
         if not fname.endswith(".md") and not TEST_FILE_RE.search(fname) and not fname.endswith("arbitration_quorum_gate.py") and not fname.endswith("arbitration-council.js"):
             for ln in added_lines:
                 for pat in BYPASS_PATTERNS:
                     if pat.search(ln):
+                        ci_rule_codes.append("CI-04")
                         ci_findings.append(f"`{fname}` introduces forbidden Zero-Override bypass pattern (`{pat.pattern}`).")
                         break
     votes.append({
         "arbiter": "arbiter:ci-actions",
         "domain": "Workflow Integrity, SHA Pinning & Zero-Override",
         "vote": "VETO" if ci_findings else "APPROVE",
+        "rule_codes": sorted(set(ci_rule_codes)) if ci_findings else ["CI-PASS"],
         "reasons": ci_findings or ["Workflow integrity, SHA pinning, and Zero-Override non-bypass verified."],
     })
 
-    # 3. arbiter:repo-topology-code-graph
+    # Pre-compute touched test files for both CG-ALGO-01 and AUD-04
+    touched_test_files = [
+        str(f.get("filename") or "")
+        for f in files
+        if str(f.get("status") or "") != "removed"
+        and TEST_FILE_RE.search(str(f.get("filename") or ""))
+    ]
+
+    # 3. arbiter:repo-topology-code-graph (with CG-ALGO-01 Algorithm Impact Monitor)
     topo_findings: list[str] = []
+    topo_rule_codes: list[str] = []
+    topo_advisories: list[str] = []
+    algorithm_impacts: list[dict[str, Any]] = []
+
     removed_contracts = [
         str(f.get("filename") or "")
         for f in files
@@ -424,6 +443,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         )
     ]
     if removed_contracts:
+        topo_rule_codes.append("TOPO-01")
         topo_findings.append(
             f"Deleted cross-repo contract/schema artifact(s) without deprecation tombstone: {', '.join(removed_contracts[:5])}."
         )
@@ -434,24 +454,87 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         )
         mentions_blast = bool(re.search(r"blast|parity|shared-sdk|shared-contracts|atomic|sync", pr_body + " " + pr_title, re.IGNORECASE))
         if touches_contract and not mentions_blast and not is_bot:
+            topo_rule_codes.append("TOPO-02")
             topo_findings.append(
                 f"Contract-plane repository `{repo}` modified contract artifacts without documenting cross-repo blast-radius / parity impact."
             )
+
+    # CG-ALGO-01: Detect edits to registered core-algorithms or newly added algorithm modules
+    algo_reg = context.get("algorithm_registry") or {}
+    reg_entries = algo_reg.get("algorithms", []) if isinstance(algo_reg, dict) else []
+    repo_algo_by_path: dict[str, list[dict[str, Any]]] = {}
+    for entry in reg_entries:
+        if str(entry.get("source_repo") or "").lower() == repo.lower():
+            repo_algo_by_path.setdefault(str(entry.get("file_path") or ""), []).append(entry)
+
+    algo_path_hint_re = re.compile(
+        r"(?:^|/)(?:algorithms?|pricing|scoring|scheduler|allocator|arbiter|sanitiz|limiter|vesting|treasury|metrics|synthesizer|had[-_]?e[-_]?tasar)",
+        re.IGNORECASE,
+    )
+    for f in files:
+        fname = str(f.get("filename") or "")
+        fstatus = str(f.get("status") or "")
+        patch = str(f.get("patch") or "")
+        if fname.endswith(".md") or TEST_FILE_RE.search(fname):
+            continue
+        patch_sha = hashlib.sha256(patch.encode("utf-8")).hexdigest()[:16]
+        matched_algos = repo_algo_by_path.get(fname, [])
+        if matched_algos:
+            for alg in matched_algos:
+                locked = bool(alg.get("invariant_locked", False))
+                impact = {
+                    "algo_id": alg.get("algo_id", "UNKNOWN"),
+                    "category": alg.get("category", "unknown"),
+                    "file_path": fname,
+                    "invariant_locked": locked,
+                    "status": fstatus,
+                    "patch_fingerprint": patch_sha,
+                    "has_test_coverage_in_pr": bool(touched_test_files),
+                }
+                algorithm_impacts.append(impact)
+                if locked and not touched_test_files and not is_bot:
+                    topo_rule_codes.append("CG-ALGO-01")
+                    topo_findings.append(
+                        f"CG-ALGO-01: Invariant-locked core algorithm `{impact['algo_id']}` (`{fname}`, patch `{patch_sha}`) "
+                        "modified without accompanying automated test coverage in this PR."
+                    )
+                else:
+                    topo_advisories.append(
+                        f"CG-ALGO-01 Algorithm Impact Notice: `{impact['algo_id']}` (`{fname}`, patch `{patch_sha}`) "
+                        f"will auto-sync to `core-algorithms` post-merge."
+                    )
+        elif fstatus == "added" and RUNTIME_CODE_RE.search(fname) and algo_path_hint_re.search(fname):
+            algorithm_impacts.append({
+                "algo_id": "NEW-CANDIDATE",
+                "category": "pending-classification",
+                "file_path": fname,
+                "invariant_locked": False,
+                "status": fstatus,
+                "patch_fingerprint": patch_sha,
+                "has_test_coverage_in_pr": bool(touched_test_files),
+            })
+            topo_advisories.append(
+                f"CG-ALGO-01 Algorithm Impact Notice: new algorithm module `{fname}` (`{patch_sha}`) queued for post-merge `core-algorithms` registration."
+            )
+
     votes.append({
         "arbiter": "arbiter:repo-topology-code-graph",
-        "domain": "Cross-Repo Contract Parity & Blast Radius",
+        "domain": "Cross-Repo Contract Parity, Blast Radius & Core Algorithms (CG-ALGO-01)",
         "vote": "VETO" if topo_findings else "APPROVE",
-        "reasons": topo_findings or ["Cross-repo contract parity and blast-radius boundaries intact."],
+        "rule_codes": sorted(set(topo_rule_codes)) if topo_findings else (["CG-ALGO-01", "TOPO-PASS"] if algorithm_impacts else ["TOPO-PASS"]),
+        "reasons": topo_findings or topo_advisories or ["Cross-repo contract parity and blast-radius boundaries intact."],
     })
 
     # 4. arbiter:audit-engine
     audit_findings: list[str] = []
+    audit_rule_codes: list[str] = []
     removed_tests = [
         str(f.get("filename") or "")
         for f in files
         if str(f.get("status") or "") == "removed" and TEST_FILE_RE.search(str(f.get("filename") or ""))
     ]
     if removed_tests:
+        audit_rule_codes.append("AUD-01")
         audit_findings.append(
             f"Stability degradation risk: deleted automated test file(s): {', '.join(removed_tests[:5])}."
         )
@@ -461,12 +544,14 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         if TEST_FILE_RE.search(str(f.get("filename") or ""))
     )
     if net_test_deletions >= 40 and not re.search(r"refactor|replace|consolidat", pr_body + " " + pr_title, re.IGNORECASE):
+        audit_rule_codes.append("AUD-02")
         audit_findings.append(
             f"High net test deletion ({net_test_deletions} lines) without documented test replacement rationale."
         )
     for f in files:
         fname = str(f.get("filename") or "")
         if fname.endswith(".pyc") or "__pycache__/" in fname:
+            audit_rule_codes.append("AUD-03")
             audit_findings.append(f"Committed compiled artifact detected: `{fname}`.")
 
     is_bugfix_pr = (
@@ -481,13 +566,8 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         and RUNTIME_CODE_RE.search(str(f.get("filename") or ""))
         and not TEST_FILE_RE.search(str(f.get("filename") or ""))
     ]
-    touched_test_files = [
-        str(f.get("filename") or "")
-        for f in files
-        if str(f.get("status") or "") != "removed"
-        and TEST_FILE_RE.search(str(f.get("filename") or ""))
-    ]
     if not is_bot and is_bugfix_pr and modified_runtime_files and not touched_test_files:
+        audit_rule_codes.append("AUD-04")
         audit_findings.append(
             "Bugfix PR modifies runtime code "
             f"({', '.join(modified_runtime_files[:5])}) without adding or updating a regression test file "
@@ -498,20 +578,24 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "arbiter": "arbiter:audit-engine",
         "domain": "10-Layer Stability Regression & Test Guard",
         "vote": "VETO" if audit_findings else "APPROVE",
+        "rule_codes": sorted(set(audit_rule_codes)) if audit_findings else ["AUD-PASS"],
         "reasons": audit_findings or ["Zero stability regression, test deletion, or binary artifact risk detected."],
     })
 
     # 5. arbiter:executive-specs-docs
     docs_findings: list[str] = []
+    docs_rule_codes: list[str] = []
     for fp, base_rev in base_doc_revs.items():
         head_rev = head_doc_revs.get(fp, "")
         if base_rev and (not head_rev or head_rev < base_rev):
+            docs_rule_codes.append("DOC-01")
             docs_findings.append(
                 f"Monotonic `METARANG-DOC-REV` downgrade on `{fp}` (head=`{head_rev or 'MISSING'}` < base=`{base_rev}`)."
             )
     for f in files:
         fname = str(f.get("filename") or "")
         if fname == "LICENSE" and str(f.get("status") or "") == "removed":
+            docs_rule_codes.append("DOC-02")
             docs_findings.append("Constitutional GNU AGPL-3.0 `LICENSE` file cannot be removed.")
         if fname.endswith(("README.md", "README.fa.md", "README.ar.md")):
             removed_lines = _extract_removed_lines(str(f.get("patch") or ""))
@@ -519,6 +603,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             removed_revs = [m.group(1) for ln in removed_lines for m in [DOC_REV_RE.search(ln)] if m]
             added_revs = [m.group(1) for ln in added_lines for m in [DOC_REV_RE.search(ln)] if m]
             if removed_revs and (not added_revs or max(added_revs) < max(removed_revs)):
+                docs_rule_codes.append("DOC-03")
                 docs_findings.append(
                     f"Patch downgrades or strips `METARANG-DOC-REV` in `{fname}` (removed `{max(removed_revs)}`)."
                 )
@@ -526,6 +611,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "arbiter": "arbiter:executive-specs-docs",
         "domain": "Constitutional Charter & Monotonic Doc-Rev",
         "vote": "VETO" if docs_findings else "APPROVE",
+        "rule_codes": sorted(set(docs_rule_codes)) if docs_findings else ["DOC-PASS"],
         "reasons": docs_findings or ["Constitutional charter and monotonic METARANG-DOC-REV preserved."],
     })
 
@@ -556,6 +642,19 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         f"| `{v['arbiter']}` | {v['domain']} | {'⛔ VETO' if v['vote'] == 'VETO' else '✅ APPROVE'} | {'; '.join(v['reasons'])} |"
         for v in votes
     ]
+    algo_notice_lines: list[str] = []
+    if algorithm_impacts:
+        algo_notice_lines = [
+            "",
+            "#### 🧬 Algorithm Impact Notice (`CG-ALGO-01` · `core-algorithms`)",
+            "| Algo ID | File | Locked | Patch SHA | Tests in PR |",
+            "| :--- | :--- | :---: | :---: | :---: |",
+            *[
+                f"| `{imp['algo_id']}` | `{imp['file_path']}` | `{'YES' if imp['invariant_locked'] else 'NO'}` | `{imp['patch_fingerprint']}` | `{'YES' if imp['has_test_coverage_in_pr'] else 'NO'}` |"
+                for imp in algorithm_impacts
+            ],
+        ]
+
     summary_md = "\n".join([
         f"### ⚖️ WORLD-OF-METARANG Governance Arbitration Quorum (`{verdict}`)",
         "",
@@ -566,6 +665,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "| Arbiter | Control-Plane / Consumer Domain | Vote | Rationale |",
         "| :--- | :--- | :---: | :--- |",
         *rows,
+        *algo_notice_lines,
     ])
 
     return {
@@ -578,6 +678,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "task_uid": resolved_task_uid,
         "auto_bound_maint_uid": auto_bound_maint_uid,
         "th04_lease": th04_lease,
+        "algorithm_impacts": algorithm_impacts,
         "lockstep_status": consumer_eval["lockstep_status"],
         "lockstep_group_uid": consumer_eval.get("lockstep_group_uid", ""),
         "required_sync_issues": consumer_eval.get("required_sync_issues", []),
