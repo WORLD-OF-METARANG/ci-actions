@@ -81,6 +81,8 @@ jobs:
               pr_number: pr.number,
               pr_title: pr.title || '',
               pr_body: pr.body || '',
+              pr_head_ref: pr.head?.ref || '',
+              pr_labels: (pr.labels || []).map(l => typeof l === 'string' ? l : l?.name).filter(Boolean),
               is_bot: isBot,
               files: prFiles.map(f => ({
                 filename: f.filename,

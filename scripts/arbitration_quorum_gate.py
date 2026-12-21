@@ -54,7 +54,21 @@ CRITICAL_CONTRACT_REPOS = {"shared-contracts", "blockchain-abi", "shared-sdk", "
 SECURITY_GUARD_PATH_RE = re.compile(
     r"(?:^\.github/workflows/metarang-core\.yml$|^configs/gate-status\.json$|^configs/semgrep-custom-rules\.yml$|^configs/gitleaks\.toml$)"
 )
-TEST_FILE_RE = re.compile(r"(?:^|/)tests?/|(?:\.test\.|_test\.|test_[^/]+\.py$)", re.IGNORECASE)
+TEST_FILE_RE = re.compile(
+    r"(?:^|/)(?:__tests__|tests?)/|"
+    r"(?:^|/)(?:test_|spec_)|"
+    r"(?:^|/)(?:tests?|specs?)\.[a-zA-Z0-9]+$|"
+    r"(?:[._-](?:tests?|specs?)\.)|"
+    r"(?:(?:Test|Tests|Spec|Specs)\.[a-zA-Z0-9]+$)|"
+    r"(?:\.t\.sol$)",
+    re.IGNORECASE,
+)
+RUNTIME_CODE_RE = re.compile(
+    r"\.(?:js|mjs|cjs|ts|tsx|py|go|php|sol|cs)$",
+    re.IGNORECASE,
+)
+BUGFIX_BRANCH_RE = re.compile(r"^(?:fix|bugfix|hotfix)/", re.IGNORECASE)
+BUGFIX_TITLE_RE = re.compile(r"^fix(?:\([^)]*\))?!?:", re.IGNORECASE)
 
 
 def _extract_added_lines(patch: str) -> list[str]:
@@ -78,6 +92,13 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
     repo = str(context.get("repo") or "").strip()
     pr_title = str(context.get("pr_title") or "")
     pr_body = str(context.get("pr_body") or "")
+    pr_head_ref = str(context.get("pr_head_ref") or context.get("head_ref") or "").strip()
+    pr_labels_raw = context.get("pr_labels") or context.get("labels") or []
+    pr_labels = {
+        str(lbl.get("name") if isinstance(lbl, dict) else lbl or "").strip().lower()
+        for lbl in pr_labels_raw
+        if lbl
+    }
     is_bot = bool(context.get("is_bot", False))
     files: list[dict[str, Any]] = list(context.get("files") or [])
     concurrent_overlaps: list[dict[str, Any]] = list(context.get("concurrent_overlaps") or [])
@@ -198,6 +219,32 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         fname = str(f.get("filename") or "")
         if fname.endswith(".pyc") or "__pycache__/" in fname:
             audit_findings.append(f"Committed compiled artifact detected: `{fname}`.")
+
+    is_bugfix_pr = (
+        "bug" in pr_labels
+        or bool(BUGFIX_BRANCH_RE.search(pr_head_ref))
+        or bool(BUGFIX_TITLE_RE.search(pr_title.strip()))
+    )
+    modified_runtime_files = [
+        str(f.get("filename") or "")
+        for f in files
+        if str(f.get("status") or "") != "removed"
+        and RUNTIME_CODE_RE.search(str(f.get("filename") or ""))
+        and not TEST_FILE_RE.search(str(f.get("filename") or ""))
+    ]
+    touched_test_files = [
+        str(f.get("filename") or "")
+        for f in files
+        if str(f.get("status") or "") != "removed"
+        and TEST_FILE_RE.search(str(f.get("filename") or ""))
+    ]
+    if not is_bot and is_bugfix_pr and modified_runtime_files and not touched_test_files:
+        audit_findings.append(
+            "Bugfix PR modifies runtime code "
+            f"({', '.join(modified_runtime_files[:5])}) without adding or updating a regression test file "
+            "(`*test*`, `*spec*`, `tests/**`, `__tests__/**`). Add a regression test before merge."
+        )
+
     votes.append({
         "arbiter": "arbiter:audit-engine",
         "domain": "10-Layer Stability Regression & Test Guard",
