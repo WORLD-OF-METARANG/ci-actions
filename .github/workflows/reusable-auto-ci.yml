@@ -228,6 +228,16 @@ jobs:
               sys.exit(1)
           print("All JSON/GeoJSON files validated successfully.")
           '
+      - name: Checkout ci-actions MFL bundle validator
+        if: hashFiles('.mfl/manifest.mfl') != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Validate .mfl/ Commonality Bundle
+        if: hashFiles('.mfl/manifest.mfl') != ''
+        run: python3 _ci_actions/scripts/validate_mfl_bundle.py .
 
   ci-summary-gate:
     needs: [detect-stack, ci-docs-7lang-parity, ci-node, ci-golang, ci-php-laravel, ci-solidity-foundry, ci-python, ci-assets-json-check]
