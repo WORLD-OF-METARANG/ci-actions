@@ -1,24 +1,43 @@
 #!/usr/bin/env python3
 """
-WORLD-OF-METARANG Control-Plane 5-Vault Governance Arbitration Council Gate.
+WORLD-OF-METARANG Control-Plane 5-Vault Governance Arbitration Council Gate
++ Deterministic TH-04 Priority-Lease Queue + Cross-Repo Consumer Arbiters.
 
-Evaluates a Pull Request across 5 specialized control-plane arbiters:
-  1. arbiter:task-hub                 — Task-UID scope alignment, sub-issue linkage, concurrent-PR file overlap
+Task-UID: MR-STAGE1-CROSSREPO-ARBITER-TH04-AND-DOSSIER-LINKS
+
+Evaluates a Pull Request across 5 specialized control-plane arbiters plus
+dynamic downstream consumer arbiters (`arbiter:consumer:<repo>`):
+  1. arbiter:task-hub                 — Task-UID scope (with Dependabot MR-MAINT-DEPS auto-bind),
+                                        sub-issue linkage, TH-04 deterministic Priority-Lease
   2. arbiter:ci-actions               — Workflow/action integrity, secret hygiene, non-bypass compliance
   3. arbiter:repo-topology-code-graph — Cross-repo contract parity (shared-contracts, blockchain-abi) & blast radius
   4. arbiter:audit-engine             — 10-layer stability regression & test/guard deletion detection
   5. arbiter:executive-specs-docs     — Architectural charter compliance & monotonic METARANG-DOC-REV anti-downgrade
+  6+. arbiter:consumer:<repo>         — Downstream consumer API/DTO/contract non-breakage & LOCKSTEP_READY gate
 
 If ANY arbiter casts a VETO, the aggregate verdict is VETO (blocking merge).
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import pathlib
 import re
 import sys
 from typing import Any
+
+# Load sibling cross_repo_contract_arbiter safely even when invoked via runpy.run_path
+_SIBLING_CONSUMER_ARBITER_PATH = pathlib.Path(__file__).resolve().parent / "cross_repo_contract_arbiter.py"
+if _SIBLING_CONSUMER_ARBITER_PATH.is_file():
+    _spec = importlib.util.spec_from_file_location("cross_repo_contract_arbiter", _SIBLING_CONSUMER_ARBITER_PATH)
+    _consumer_mod = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
+    assert _spec and _spec.loader
+    _spec.loader.exec_module(_consumer_mod)
+    evaluate_consumer_arbiters = _consumer_mod.evaluate_consumer_arbiters
+else:  # pragma: no cover
+    evaluate_consumer_arbiters = None  # type: ignore[assignment]
 
 ARBITER_IDS = (
     "arbiter:task-hub",
@@ -69,6 +88,7 @@ RUNTIME_CODE_RE = re.compile(
 )
 BUGFIX_BRANCH_RE = re.compile(r"^(?:fix|bugfix|hotfix)/", re.IGNORECASE)
 BUGFIX_TITLE_RE = re.compile(r"^fix(?:\([^)]*\))?!?:", re.IGNORECASE)
+STAGING_PROMOTE_RE = re.compile(r"^promote\s+staging\s+to\s+main\b", re.IGNORECASE)
 
 
 def _extract_added_lines(patch: str) -> list[str]:
@@ -87,11 +107,203 @@ def _extract_removed_lines(patch: str) -> list[str]:
     return removed
 
 
+def _extract_task_uid(title: str = "", body: str = "") -> str:
+    uid_line = re.search(r"\*?\*?Task-UIDs?:?\*?\*?:?\s*([^\n\r]+)", body or "", re.IGNORECASE)
+    if uid_line:
+        uids = TASK_UID_RE.findall(uid_line.group(1))
+        if uids:
+            return uids[0].upper()
+    for text in (title or "", body or ""):
+        uids = TASK_UID_RE.findall(text)
+        if uids:
+            return uids[0].upper()
+    return ""
+
+
+def _is_dependabot_pr(author: str = "", head_ref: str = "", labels: set[str] | None = None, is_dependabot_flag: bool = False) -> bool:
+    if is_dependabot_flag:
+        return True
+    login = str(author or "").strip().lower()
+    if login in ("dependabot[bot]", "dependabot", "app/dependabot"):
+        return True
+    if str(head_ref or "").lower().startswith("dependabot/"):
+        return True
+    return False
+
+
+def build_dependabot_maint_uid(repo: str) -> str:
+    slug = re.sub(r"^WORLD-OF-METARANG/", "", str(repo or "REPO").strip(), flags=re.IGNORECASE)
+    token = re.sub(r"[^A-Z0-9]+", "-", slug.upper()).strip("-") or "REPO"
+    return f"MR-MAINT-DEPS-{token}"
+
+
+def _severity_rank(title: str, body: str, labels: set[str]) -> int:
+    """Higher integer means higher severity priority (CRITICAL=4, HIGH=3, MEDIUM=2, LOW=1, normal=0)."""
+    text = f"{title}\n{body}".upper()
+    if "tier:l4-architect" in labels or "CRITICAL" in text or "SEC-" in text or "security" in labels:
+        return 4 if ("CRITICAL" in text or "tier:l4-architect" in labels) else 3
+    if "tier:l3-advanced" in labels or "HIGH" in text or "bug" in labels:
+        return 3
+    if "tier:l2-standard" in labels or "MEDIUM" in text:
+        return 2
+    if "LOW" in text:
+        return 1
+    return 0
+
+
+def _pr_priority_key(pr_meta: dict[str, Any]) -> tuple[int, int, int]:
+    """Deterministic total-order priority tuple (smaller tuple = higher priority).
+
+    Order:
+      0 = Human PR with linked Task-UID (highest severity first, then lower PR number)
+      1 = Human PR without Task-UID (lower PR number first)
+      2 = Governance / automation bot PR (lower PR number first)
+      3 = Dependabot / dependency bot PR (lower PR number first)
+    """
+    pr_num = int(pr_meta.get("pr_number") or pr_meta.get("prNumber") or 999999999)
+    title = str(pr_meta.get("title") or "")
+    body = str(pr_meta.get("body") or "")
+    author = str(pr_meta.get("author") or "")
+    head_ref = str(pr_meta.get("head_ref") or pr_meta.get("headRef") or "")
+    raw_labels = pr_meta.get("labels") or []
+    labels = {
+        str(lbl.get("name") if isinstance(lbl, dict) else lbl or "").strip().lower()
+        for lbl in raw_labels
+        if lbl
+    }
+    is_dep = _is_dependabot_pr(author, head_ref, labels, bool(pr_meta.get("is_dependabot") or pr_meta.get("isDependabot")))
+    is_bot = bool(pr_meta.get("is_bot") or pr_meta.get("isBot") or author.lower().endswith("[bot]") or is_dep)
+    task_uid = str(pr_meta.get("task_uid") or _extract_task_uid(title, body)).upper()
+    has_real_uid = bool(task_uid) and not task_uid.startswith("MR-MAINT-DEPS-")
+
+    if is_dep:
+        tier = 3
+    elif is_bot:
+        tier = 2
+    elif has_real_uid:
+        tier = 0
+    else:
+        tier = 1
+
+    sev = _severity_rank(title, body, labels)
+    return (tier, -sev, pr_num)
+
+
+def _is_superseded_overlap(my_meta: dict[str, Any], other_meta: dict[str, Any], shared_files: list[str]) -> str | None:
+    """Return superseding classification if `other_meta` is superseded by `my_meta` (so `other` shouldn't block `my`)."""
+    my_num = int(my_meta.get("pr_number") or 0)
+    other_num = int(other_meta.get("pr_number") or 0)
+    my_uid = str(my_meta.get("task_uid") or "").upper()
+    other_uid = str(other_meta.get("task_uid") or "").upper()
+    other_title = str(other_meta.get("title") or "")
+    my_is_bot = bool(my_meta.get("is_bot"))
+    other_is_bot = bool(other_meta.get("is_bot"))
+
+    # 1. Exact duplicate Task-UID: newer human PR supersedes older duplicate PR
+    if my_uid and other_uid and my_uid == other_uid and not my_uid.startswith("MR-MAINT-DEPS-"):
+        if (not my_is_bot and other_is_bot) or (my_num > other_num):
+            return "SUPERSEDED_SAME_TASK_UID"
+
+    # 2. Stale bot or `Promote staging to main` PR overlapping `.github/workflows/metarang-core.yml` vs linked MR-FIX governance PR
+    if ".github/workflows/metarang-core.yml" in shared_files and my_uid.startswith("MR-FIX-") and not my_is_bot:
+        if STAGING_PROMOTE_RE.search(other_title) or (other_is_bot and other_num < my_num):
+            return "SUPERSEDED_STALE_WORKFLOW_PR"
+
+    return None
+
+
+def resolve_th04_priority_lease(
+    my_pr: dict[str, Any],
+    concurrent_overlaps: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Resolve concurrent file overlaps deterministically: single LEASE-HOLDER vs TH-04-QUEUED followers."""
+    active_blockers: list[dict[str, Any]] = []
+    queued_followers: list[dict[str, Any]] = []
+    superseded_prs: list[dict[str, Any]] = []
+
+    my_key = _pr_priority_key(my_pr)
+    for ov in concurrent_overlaps or []:
+        shared = list(ov.get("files") or [])
+        if not shared:
+            continue
+        other_num = int(ov.get("pr_number") or ov.get("prNumber") or 0)
+        other_meta = {
+            "pr_number": other_num,
+            "title": ov.get("title") or ov.get("pr_title") or "",
+            "body": ov.get("body") or ov.get("pr_body") or "",
+            "author": ov.get("author") or "",
+            "head_ref": ov.get("head_ref") or ov.get("headRef") or "",
+            "labels": ov.get("labels") or [],
+            "is_bot": bool(ov.get("is_bot") or ov.get("isBot") or str(ov.get("author") or "").lower().endswith("[bot]")),
+            "is_dependabot": bool(ov.get("is_dependabot") or ov.get("isDependabot")),
+            "task_uid": ov.get("task_uid") or _extract_task_uid(str(ov.get("title") or ""), str(ov.get("body") or "")),
+        }
+
+        superseded_reason = _is_superseded_overlap(my_pr, other_meta, shared)
+        if superseded_reason:
+            superseded_prs.append({
+                "pr_number": other_num,
+                "reason": superseded_reason,
+                "files": shared,
+            })
+            continue
+
+        # Check if THIS PR is superseded by the other PR
+        reverse_superseded = _is_superseded_overlap(other_meta, my_pr, shared)
+        if reverse_superseded:
+            active_blockers.append({
+                "pr_number": other_num,
+                "files": shared,
+                "priority_key": _pr_priority_key(other_meta),
+                "superseded_by_other": True,
+                "reason": reverse_superseded,
+            })
+            continue
+
+        other_key = _pr_priority_key(other_meta)
+        if other_key < my_key:
+            active_blockers.append({
+                "pr_number": other_num,
+                "files": shared,
+                "priority_key": other_key,
+                "superseded_by_other": False,
+            })
+        else:
+            queued_followers.append({
+                "pr_number": other_num,
+                "files": shared,
+                "priority_key": other_key,
+            })
+
+    active_blockers.sort(key=lambda b: b["priority_key"])
+    queued_followers.sort(key=lambda f: f["priority_key"])
+
+    if not active_blockers:
+        return {
+            "status": "LEASE_HOLDER" if queued_followers else "ISOLATED",
+            "lease_holder_pr": int(my_pr.get("pr_number") or 0),
+            "active_blockers": [],
+            "queued_followers": queued_followers,
+            "superseded_prs": superseded_prs,
+        }
+
+    winner = active_blockers[0]
+    return {
+        "status": "QUEUED_BEHIND_LEASE_HOLDER",
+        "lease_holder_pr": winner["pr_number"],
+        "active_blockers": active_blockers,
+        "queued_followers": queued_followers,
+        "superseded_prs": superseded_prs,
+    }
+
+
 def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate all 5 control-plane arbiters deterministically."""
+    """Evaluate all 5 control-plane arbiters + dynamic downstream consumer arbiters deterministically."""
     repo = str(context.get("repo") or "").strip()
+    pr_number = int(context.get("pr_number") or context.get("prNumber") or 0)
     pr_title = str(context.get("pr_title") or "")
     pr_body = str(context.get("pr_body") or "")
+    pr_author = str(context.get("pr_author") or context.get("author") or "")
     pr_head_ref = str(context.get("pr_head_ref") or context.get("head_ref") or "").strip()
     pr_labels_raw = context.get("pr_labels") or context.get("labels") or []
     pr_labels = {
@@ -99,40 +311,77 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         for lbl in pr_labels_raw
         if lbl
     }
-    is_bot = bool(context.get("is_bot", False))
+    is_dependabot = _is_dependabot_pr(pr_author, pr_head_ref, pr_labels, bool(context.get("is_dependabot", False)))
+    is_bot = bool(context.get("is_bot", False) or is_dependabot)
     files: list[dict[str, Any]] = list(context.get("files") or [])
     concurrent_overlaps: list[dict[str, Any]] = list(context.get("concurrent_overlaps") or [])
     base_doc_revs: dict[str, str] = dict(context.get("base_doc_revs") or {})
     head_doc_revs: dict[str, str] = dict(context.get("head_doc_revs") or {})
 
+    resolved_task_uid = _extract_task_uid(pr_title, pr_body)
+    auto_bound_maint_uid = ""
+    if not resolved_task_uid and is_dependabot:
+        auto_bound_maint_uid = build_dependabot_maint_uid(repo)
+        resolved_task_uid = auto_bound_maint_uid
+
     votes: list[dict[str, Any]] = []
 
-    # 1. arbiter:task-hub
+    # 1. arbiter:task-hub (with TH-01 Dependabot auto-bind & TH-04 Priority-Lease)
     th_findings: list[str] = []
-    if not is_bot:
+    th_rule_codes: list[str] = []
+    if not is_bot and not is_dependabot:
         uid_match = re.search(r"\*?\*?Task-UIDs?:?\*?\*?:?\s*([^\n\r]+)", pr_body, re.IGNORECASE)
         uids = TASK_UID_RE.findall(uid_match.group(1)) if uid_match else []
         if not uids:
+            th_rule_codes.append("TH-01")
             th_findings.append("Missing valid Task-UID (EP-* or MR-*) in PR body.")
         missing_hash = MISSING_HASH_RE.search(pr_body)
         if missing_hash:
+            th_rule_codes.append("TH-02")
             th_findings.append(
                 f"Malformed Hub reference missing '#': use `Refs WORLD-OF-METARANG/task-hub#{missing_hash.group(1)}`."
             )
         if not VALID_LINK_RE.search(pr_body):
+            th_rule_codes.append("TH-03")
             th_findings.append("Missing linked Hub/sub-issue reference (`Refs` or `Closes WORLD-OF-METARANG/task-hub#<N>`).")
-    for ov in concurrent_overlaps:
-        other_num = ov.get("pr_number")
-        shared_files = ov.get("files") or []
-        if shared_files:
-            th_findings.append(
-                f"Concurrent open PR #{other_num} modifies overlapping protected file(s): {', '.join(shared_files[:5])}."
-            )
+
+    th04_lease = resolve_th04_priority_lease(
+        {
+            "pr_number": pr_number,
+            "title": pr_title,
+            "body": pr_body,
+            "author": pr_author,
+            "head_ref": pr_head_ref,
+            "labels": list(pr_labels),
+            "is_bot": is_bot,
+            "is_dependabot": is_dependabot,
+            "task_uid": resolved_task_uid,
+        },
+        concurrent_overlaps,
+    )
+    if th04_lease["status"] == "QUEUED_BEHIND_LEASE_HOLDER":
+        winner_num = th04_lease["lease_holder_pr"]
+        top_files = th04_lease["active_blockers"][0]["files"]
+        th_rule_codes.append("TH-04-QUEUED")
+        th_findings.append(
+            f"TH-04-QUEUED: Queued behind active Lease-Holder PR #{winner_num} on overlapping file(s): {', '.join(top_files[:5])}."
+        )
+
+    th_pass_notes: list[str] = []
+    if auto_bound_maint_uid:
+        th_pass_notes.append(f"Auto-bound Dependabot PR to maintenance tracker `{auto_bound_maint_uid}`.")
+    if th04_lease["status"] == "LEASE_HOLDER":
+        followers = ", ".join(f"#{f['pr_number']}" for f in th04_lease["queued_followers"])
+        th_pass_notes.append(f"TH-04: PASS [Active Merge Lease Holder] (queued followers: {followers}).")
+    elif not th_pass_notes:
+        th_pass_notes.append("Task-UID, issue linkage, and concurrent-PR isolation verified.")
+
     votes.append({
         "arbiter": "arbiter:task-hub",
         "domain": "Task-UID Scope, Linkage & Concurrent Overlap",
         "vote": "VETO" if th_findings else "APPROVE",
-        "reasons": th_findings or ["Task-UID, issue linkage, and concurrent-PR isolation verified."],
+        "rule_codes": sorted(set(th_rule_codes)) if th_findings else (["TH-04-LEASE"] if th04_lease["status"] == "LEASE_HOLDER" else ["TH-PASS"]),
+        "reasons": th_findings or th_pass_notes,
     })
 
     # 2. arbiter:ci-actions
@@ -280,8 +529,27 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "reasons": docs_findings or ["Constitutional charter and monotonic METARANG-DOC-REV preserved."],
     })
 
+    # 6+. Dynamic Downstream Consumer Arbiters (`arbiter:consumer:<repo>`)
+    consumer_eval: dict[str, Any] = {
+        "lockstep_status": "NOT_APPLICABLE",
+        "lockstep_group_uid": "",
+        "votes": [],
+        "required_sync_issues": [],
+    }
+    if evaluate_consumer_arbiters is not None:
+        consumer_eval = evaluate_consumer_arbiters(context)
+        for cv in consumer_eval.get("votes") or []:
+            votes.append({
+                "arbiter": cv["arbiter"],
+                "domain": cv["domain"],
+                "vote": cv["vote"],
+                "rule_codes": cv.get("ruleCodes") or [],
+                "reasons": cv["reasons"],
+            })
+
     veto_arbiters = [v["arbiter"] for v in votes if v["vote"] == "VETO"]
     approved_count = sum(1 for v in votes if v["vote"] == "APPROVE")
+    total_arbiters = len(votes)
     verdict = "VETO" if veto_arbiters else "APPROVE"
 
     rows = [
@@ -289,12 +557,13 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         for v in votes
     ]
     summary_md = "\n".join([
-        f"### ⚖️ WORLD-OF-METARANG 5-Vault Governance Arbitration Quorum (`{verdict}`)",
+        f"### ⚖️ WORLD-OF-METARANG Governance Arbitration Quorum (`{verdict}`)",
         "",
-        f"- **Quorum Tally:** `{approved_count}/5` APPROVE · `{len(veto_arbiters)}/5` VETO",
+        f"- **Quorum Tally:** `{approved_count}/{total_arbiters}` APPROVE · `{len(veto_arbiters)}/{total_arbiters}` VETO",
+        f"- **Task-UID:** `{resolved_task_uid or 'N/A'}` · **TH-04 Lease:** `{th04_lease['status']}` · **Lockstep:** `{consumer_eval['lockstep_status']}`",
         f"- **Check Run:** `governance-arbitration-quorum`",
         "",
-        "| Arbiter | Control-Plane Domain | Vote | Rationale |",
+        "| Arbiter | Control-Plane / Consumer Domain | Vote | Rationale |",
         "| :--- | :--- | :---: | :--- |",
         *rows,
     ])
@@ -304,7 +573,14 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "verdict": verdict,
         "approved_count": approved_count,
         "veto_count": len(veto_arbiters),
+        "total_arbiters": total_arbiters,
         "veto_arbiters": veto_arbiters,
+        "task_uid": resolved_task_uid,
+        "auto_bound_maint_uid": auto_bound_maint_uid,
+        "th04_lease": th04_lease,
+        "lockstep_status": consumer_eval["lockstep_status"],
+        "lockstep_group_uid": consumer_eval.get("lockstep_group_uid", ""),
+        "required_sync_issues": consumer_eval.get("required_sync_issues", []),
         "votes": votes,
         "summary_markdown": summary_md,
     }

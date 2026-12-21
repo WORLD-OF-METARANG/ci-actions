@@ -71,19 +71,35 @@ jobs:
                   .map(f => f.filename)
                   .filter(fn => myPaths.has(fn) && !fn.startsWith('ledger/') && !fn.startsWith('contributors/'));
                 if (shared.length > 0) {
-                  concurrent_overlaps.push({ pr_number: other.number, files: shared });
+                  const otherLogin = String(other.user?.login || '');
+                  const otherIsDep = otherLogin.toLowerCase().startsWith('dependabot') || String(other.head?.ref || '').startsWith('dependabot/');
+                  concurrent_overlaps.push({
+                    pr_number: other.number,
+                    title: other.title || '',
+                    body: other.body || '',
+                    author: otherLogin,
+                    head_ref: other.head?.ref || '',
+                    labels: (other.labels || []).map(l => typeof l === 'string' ? l : l?.name).filter(Boolean),
+                    is_bot: other.user?.type === 'Bot' || otherLogin.endsWith('[bot]') || otherIsDep,
+                    is_dependabot: otherIsDep,
+                    files: shared,
+                  });
                 }
               } catch (_) {}
             }
-            const isBot = pr.user?.type === 'Bot' || (pr.labels || []).some(l => l.name === 'automation:auto-merge');
+            const prAuthor = String(pr.user?.login || '');
+            const isDependabot = prAuthor.toLowerCase().startsWith('dependabot') || String(pr.head?.ref || '').startsWith('dependabot/');
+            const isBot = pr.user?.type === 'Bot' || prAuthor.endsWith('[bot]') || isDependabot || (pr.labels || []).some(l => l.name === 'automation:auto-merge');
             fs.writeFileSync('arbitration-input.json', JSON.stringify({
               repo: context.repo.repo,
               pr_number: pr.number,
               pr_title: pr.title || '',
               pr_body: pr.body || '',
+              pr_author: prAuthor,
               pr_head_ref: pr.head?.ref || '',
               pr_labels: (pr.labels || []).map(l => typeof l === 'string' ? l : l?.name).filter(Boolean),
               is_bot: isBot,
+              is_dependabot: isDependabot,
               files: prFiles.map(f => ({
                 filename: f.filename,
                 status: f.status,
