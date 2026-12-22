@@ -11,20 +11,27 @@ permissions:
   contents: write
   security-events: write
 
+concurrency:
+  group: ci-actions-ci-and-floating-tag-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   unit-tests:
+    if: github.event_name != 'push' || (github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install pyyaml
-      - name: Run Workflow & Action Unit Tests
-        run: python3 tests/test_workflows_and_actions.py
+      - run: python -m pip install --no-cache-dir PyYAML==6.0.2 pytest==8.3.5
+      - name: Run Workflow, Action & Arbitration Unit Tests
+        run: |
+          python3 tests/test_workflows_and_actions.py
+          pytest -v tests/
 
   sast-main-sarif-sync:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: ubuntu-latest
     permissions:
       contents: read

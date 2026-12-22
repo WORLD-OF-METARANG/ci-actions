@@ -60,11 +60,23 @@ class TestAeModRulesInQuorumGate(unittest.TestCase):
         audit_vote = next(v for v in res["votes"] if v["arbiter"] == "arbiter:audit-engine")
         self.assertIn("AE-SIM-04", audit_vote["rule_codes"])
 
-    def test_clean_modular_gs_with_simulator_approves(self):
+    def test_ae_sim_04_vetoes_filename_touch_without_execution(self):
         res = aqg.evaluate_arbitration_quorum(_base_ctx([
             {"filename": "scripts/sheets-modules/00_ContractAndDigest.gs", "status": "added", "additions": 60, "patch": "+function loadContract_() { return {}; }"},
             {"filename": "worker/test/sheets-modules-simulator.test.mjs", "status": "added", "additions": 40, "patch": "+// vm test"},
         ]))
+        self.assertEqual(res["verdict"], "VETO")
+        audit_vote = next(v for v in res["votes"] if v["arbiter"] == "arbiter:audit-engine")
+        self.assertIn("AE-SIM-04", audit_vote["rule_codes"])
+
+    def test_clean_modular_gs_with_simulator_approves(self):
+        res = aqg.evaluate_arbitration_quorum(_base_ctx(
+            [
+                {"filename": "scripts/sheets-modules/00_ContractAndDigest.gs", "status": "added", "additions": 60, "patch": "+function loadContract_() { return {}; }"},
+                {"filename": "worker/test/sheets-modules-simulator.test.mjs", "status": "added", "additions": 40, "patch": "+// vm test"},
+            ],
+            sheets_simulator_passed=True,
+        ))
         self.assertEqual(res["verdict"], "APPROVE")
 
 

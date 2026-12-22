@@ -29,12 +29,21 @@ jobs:
           ref: v2
           path: _ci_actions
 
+      - name: Checkout target PR head (for AE-SIM-04 vm simulator)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: _target_repo
+          fetch-depth: 1
+
       - name: Setup Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Collect Pull Request Evidence & Concurrent Overlap Context
+        id: collect
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -42,8 +51,24 @@ jobs:
             const pr = context.payload.pull_request;
             if (!pr) {
               fs.writeFileSync('arbitration-input.json', JSON.stringify({ repo: context.repo.repo, is_bot: true, files: [] }));
+              core.setOutput('needs_sheets_sim', 'false');
               return;
             }
+            const DEPENDABOT_USER_ID = 49699333;
+            const TRUSTED_AUTOMERGE_ACTORS = new Set([
+              'world-of-metarang-governance-app[bot]',
+              'github-actions[bot]',
+            ]);
+            const DOC_REV_RE = /<!--\s*METARANG-DOC-REV:\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\s*\|\s*([A-Za-z0-9._-]+)\s*-->/;
+            const README_RE = /(?:^|\/)README(?:\.[a-z]{2,5})?\.md$/;
+
+            const isVerifiedDep = (user) => {
+              const login = String(user?.login || '').trim().toLowerCase();
+              const uid = Number(user?.id || 0);
+              const utype = String(user?.type || '').trim();
+              return login === 'dependabot[bot]' && (uid === DEPENDABOT_USER_ID || utype === 'Bot');
+            };
+
             const prFiles = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -72,7 +97,9 @@ jobs:
                   .filter(fn => myPaths.has(fn) && !fn.startsWith('ledger/') && !fn.startsWith('contributors/'));
                 if (shared.length > 0) {
                   const otherLogin = String(other.user?.login || '');
-                  const otherIsDep = otherLogin.toLowerCase().startsWith('dependabot') || String(other.head?.ref || '').startsWith('dependabot/');
+                  const otherAuthorId = Number(other.user?.id || 0) || null;
+                  const otherAuthorType = String(other.user?.type || '');
+                  const otherIsDep = isVerifiedDep(other.user);
                   let otherCiFailing = false;
                   if (otherIsDep && other.head?.sha) {
                     try {
@@ -95,13 +122,15 @@ jobs:
                     title: other.title || '',
                     body: other.body || '',
                     author: otherLogin,
+                    author_id: otherAuthorId,
+                    author_type: otherAuthorType,
                     head_ref: other.head?.ref || '',
                     base_ref: other.base?.ref || '',
                     labels: (other.labels || []).map(l => typeof l === 'string' ? l : l?.name).filter(Boolean),
                     updated_at: other.updated_at || '',
                     draft: Boolean(other.draft),
                     ci_failing: otherCiFailing,
-                    is_bot: other.user?.type === 'Bot' || otherLogin.endsWith('[bot]') || otherIsDep,
+                    is_bot: otherAuthorType === 'Bot' || otherIsDep || TRUSTED_AUTOMERGE_ACTORS.has(otherLogin.toLowerCase()),
                     is_dependabot: otherIsDep,
                     files: shared,
                   });
@@ -121,7 +150,9 @@ jobs:
               if (regResp?.data && 'content' in regResp.data && regResp.data.content) {
                 algorithm_registry = JSON.parse(Buffer.from(regResp.data.content, 'base64').toString('utf8'));
               }
-            } catch (_) {}
+            } catch (algErr) {
+              core.warning(`Algorithm registry fetch warning: ${algErr.message}`);
+            }
 
             let dokploy_stage_enabled = false;
             let stage_branch = 'staging';
@@ -141,7 +172,9 @@ jobs:
                   if (match.stage_branch) stage_branch = String(match.stage_branch);
                 }
               }
-            } catch (_) {}
+            } catch (regErr) {
+              core.warning(`Repo registry fetch warning: ${regErr.message}`);
+            }
 
             let pr_comments = [];
             try {
@@ -153,10 +186,85 @@ jobs:
               });
               pr_comments = comments.map(c => ({
                 author: String(c.user?.login || ''),
+                author_id: Number(c.user?.id || 0) || null,
+                author_type: String(c.user?.type || ''),
                 body: String(c.body || ''),
                 created_at: String(c.created_at || ''),
               }));
-            } catch (_) {}
+            } catch (cmtErr) {
+              core.warning(`PR comments fetch warning: ${cmtErr.message}`);
+            }
+
+            const base_doc_revs = {};
+            const head_doc_revs = {};
+            const touchedReadmes = prFiles
+              .filter(f => README_RE.test(f.filename || ''))
+              .map(f => f.filename);
+            for (const fp of touchedReadmes) {
+              try {
+                const baseResp = await github.rest.repos.getContent({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  path: fp,
+                  ref: pr.base?.sha || pr.base?.ref || 'main',
+                });
+                if (baseResp?.data && 'content' in baseResp.data && baseResp.data.content) {
+                  const baseTxt = Buffer.from(baseResp.data.content, 'base64').toString('utf8');
+                  const bm = baseTxt.match(DOC_REV_RE);
+                  if (bm) base_doc_revs[fp] = bm[1];
+                }
+              } catch (baseErr) {
+                core.info(`No base doc rev for ${fp}: ${baseErr.message}`);
+              }
+              try {
+                const headResp = await github.rest.repos.getContent({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  path: fp,
+                  ref: pr.head?.sha,
+                });
+                if (headResp?.data && 'content' in headResp.data && headResp.data.content) {
+                  const headTxt = Buffer.from(headResp.data.content, 'base64').toString('utf8');
+                  const hm = headTxt.match(DOC_REV_RE);
+                  if (hm) head_doc_revs[fp] = hm[1];
+                }
+              } catch (headErr) {
+                core.info(`No head doc rev for ${fp}: ${headErr.message}`);
+              }
+            }
+
+            const companion_prs = {};
+            const lockstepMatches = [...String(pr.body || '').matchAll(/WORLD-OF-METARANG\/([a-z0-9._-]+)#(\d+)/gi)];
+            for (const lm of lockstepMatches) {
+              const compRepo = lm[1];
+              const compNum = Number(lm[2]);
+              if (!compRepo || compRepo.toLowerCase() === context.repo.repo.toLowerCase() || compRepo.toLowerCase() === 'task-hub') continue;
+              try {
+                const compPr = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: compRepo,
+                  pull_number: compNum,
+                });
+                if (compPr?.data?.head?.sha) {
+                  const compChecks = await github.rest.checks.listForRef({
+                    owner: context.repo.owner,
+                    repo: compRepo,
+                    ref: compPr.data.head.sha,
+                    per_page: 50,
+                  });
+                  const cruns = compChecks?.data?.check_runs || [];
+                  const done = cruns.filter(r => r.status === 'completed');
+                  const failed = done.some(r => !['success', 'skipped', 'neutral'].includes(String(r.conclusion || '')));
+                  companion_prs[compRepo] = {
+                    pr_number: compNum,
+                    ci_passed: done.length > 0 && !failed,
+                    contract_health_passed: !failed,
+                  };
+                }
+              } catch (compErr) {
+                core.info(`Companion PR inspection skipped for ${compRepo}#${compNum}: ${compErr.message}`);
+              }
+            }
 
             const prBaseRef = String(pr.base?.ref || '');
             const prHeadRef = String(pr.head?.ref || '');
@@ -178,9 +286,13 @@ jobs:
                   ref: `heads/${stage_branch}`,
                 });
                 stage_head_sha = String(refResp?.data?.object?.sha || '');
-              } catch (_) {}
+              } catch (refErr) {
+                core.warning(`Stage ref lookup warning for ${stage_branch}: ${refErr.message}`);
+              }
 
-              const shaToCheck = prHeadRef === stage_branch ? (stage_head_sha || prHeadSha) : (prHeadSha || stage_head_sha);
+              const shaToCheck = prHeadRef.toLowerCase() === stage_branch.toLowerCase()
+                ? (stage_head_sha || prHeadSha)
+                : prHeadSha;
               if (shaToCheck) {
                 try {
                   const checksResp = await github.rest.checks.listForRef({
@@ -193,19 +305,33 @@ jobs:
                   const completed = runs.filter(r => r.status === 'completed' && r.name !== 'governance-arbitration-quorum');
                   const hasFailed = completed.some(r => !['success', 'skipped', 'neutral'].includes(String(r.conclusion || '')));
                   stage_ci_verified = completed.length > 0 && !hasFailed;
-                } catch (_) {}
+                } catch (chkErr) {
+                  core.warning(`Stage check-runs lookup warning for ${shaToCheck}: ${chkErr.message}`);
+                }
               }
             }
 
             const prAuthor = String(pr.user?.login || '');
-            const isDependabot = prAuthor.toLowerCase().startsWith('dependabot') || prHeadRef.startsWith('dependabot/');
-            const isBot = pr.user?.type === 'Bot' || prAuthor.endsWith('[bot]') || isDependabot || prLabelNames.includes('automation:auto-merge');
+            const prAuthorId = Number(pr.user?.id || 0) || null;
+            const prAuthorType = String(pr.user?.type || '');
+            const isDependabot = isVerifiedDep(pr.user);
+            const isTrustedAutoMerge = prLabelNames.includes('automation:auto-merge') && TRUSTED_AUTOMERGE_ACTORS.has(prAuthor.toLowerCase());
+            const isBot = prAuthorType === 'Bot' || isDependabot || isTrustedAutoMerge;
+
+            const touchesGsOrContract = prFiles.some(f => {
+              const fn = String(f.filename || '').toLowerCase();
+              return f.status !== 'removed' && (fn.endsWith('.gs') || fn.endsWith('master-sheet-contract.json'));
+            });
+            core.setOutput('needs_sheets_sim', touchesGsOrContract ? 'true' : 'false');
+
             fs.writeFileSync('arbitration-input.json', JSON.stringify({
               repo: context.repo.repo,
               pr_number: pr.number,
               pr_title: pr.title || '',
               pr_body: pr.body || '',
               pr_author: prAuthor,
+              pr_author_id: prAuthorId,
+              pr_author_type: prAuthorType,
               pr_head_ref: prHeadRef,
               pr_base_ref: prBaseRef,
               pr_head_sha: prHeadSha,
@@ -215,8 +341,12 @@ jobs:
               stage_head_sha,
               stage_ci_verified,
               pr_comments,
+              base_doc_revs,
+              head_doc_revs,
+              companion_prs,
               is_bot: isBot,
               is_dependabot: isDependabot,
+              sheets_simulator_passed: null,
               files: prFiles.map(f => ({
                 filename: f.filename,
                 status: f.status,
@@ -227,6 +357,35 @@ jobs:
               concurrent_overlaps,
               algorithm_registry,
             }, null, 2));
+
+      - name: Setup Node.js 22 (for AE-SIM-04 Sheets Simulator)
+        if: steps.collect.outputs.needs_sheets_sim == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Execute Node vm Sheets Simulator (AE-SIM-04)
+        if: steps.collect.outputs.needs_sheets_sim == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIM_TEST="_target_repo/worker/test/sheets-modules-simulator.test.mjs"
+          SIM_PASSED="false"
+          if [ -f "${SIM_TEST}" ]; then
+            if (cd _target_repo && node --test worker/test/sheets-modules-simulator.test.mjs); then
+              SIM_PASSED="true"
+            fi
+          fi
+          python3 - "${SIM_PASSED}" <<'PY'
+          import json, sys
+          passed = sys.argv[1].lower() == "true"
+          with open("arbitration-input.json", "r", encoding="utf-8") as fh:
+              data = json.load(fh)
+          data["sheets_simulator_passed"] = passed
+          with open("arbitration-input.json", "w", encoding="utf-8") as fh:
+              json.dump(data, fh, indent=2)
+          print(f"AE-SIM-04 sheets_simulator_passed={passed}")
+          PY
 
       - name: Evaluate 5-Vault Control-Plane Arbitration Council
         id: evaluate

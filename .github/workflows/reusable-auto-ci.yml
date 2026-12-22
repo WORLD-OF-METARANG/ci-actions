@@ -188,7 +188,7 @@ jobs:
           fi
           if [ -f scripts/mock-api-server.mjs ]; then
             if [ -f scripts/prepare-ci-translations.mjs ]; then
-              node scripts/prepare-ci-translations.mjs || true
+              node scripts/prepare-ci-translations.mjs
             fi
             node scripts/mock-api-server.mjs > /tmp/metarang-mock-api.log 2>&1 &
             for i in $(seq 1 30); do

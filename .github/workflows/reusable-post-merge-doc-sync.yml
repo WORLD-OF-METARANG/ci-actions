@@ -25,10 +25,14 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: post-merge-doc-sync-${{ github.repository }}-${{ inputs.target_branch }}
+  cancel-in-progress: false
+
 jobs:
   post-merge-doc-sync:
     name: "Synthesize Bounded README Auto-Sections & Monotonic DOC-REV"
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-doc-sync]')
+    if: github.event_name == 'push' && github.actor != 'world-of-metarang-governance-app[bot]' && !contains(github.event.head_commit.message, '[skip-doc-sync]') && !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: ubuntu-latest
     steps:
       - name: Check Governance App Credentials Availability

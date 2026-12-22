@@ -52,6 +52,21 @@ if _SIBLING_AUTH_GATE_PATH.is_file():
 else:  # pragma: no cover
     scan_auth_contract_pr_files = None  # type: ignore[assignment]
 
+# Load sibling dependabot_policy safely even when invoked via runpy.run_path
+_SIBLING_DEP_POLICY_PATH = pathlib.Path(__file__).resolve().parent / "dependabot_policy.py"
+if _SIBLING_DEP_POLICY_PATH.is_file():
+    _dep_spec = importlib.util.spec_from_file_location("dependabot_policy", _SIBLING_DEP_POLICY_PATH)
+    _dep_mod = importlib.util.module_from_spec(_dep_spec)  # type: ignore[arg-type]
+    assert _dep_spec and _dep_spec.loader
+    _dep_spec.loader.exec_module(_dep_mod)
+    DEPENDABOT_USER_ID = _dep_mod.DEPENDABOT_USER_ID
+    is_verified_dependabot_actor = _dep_mod.is_verified_dependabot_actor
+    evaluate_dependabot_manifest_scope = _dep_mod.evaluate_dependabot_manifest_scope
+else:  # pragma: no cover
+    DEPENDABOT_USER_ID = 49699333
+    is_verified_dependabot_actor = None  # type: ignore[assignment]
+    evaluate_dependabot_manifest_scope = None  # type: ignore[assignment]
+
 ARBITER_IDS = (
     "arbiter:task-hub",
     "arbiter:ci-actions",
@@ -59,6 +74,18 @@ ARBITER_IDS = (
     "arbiter:audit-engine",
     "arbiter:executive-specs-docs",
 )
+
+TRUSTED_K6_EVIDENCE_AUTHORS = frozenset({
+    "github-actions[bot]",
+    "world-of-metarang-governance-app[bot]",
+})
+
+TRUSTED_AUTOMERGE_ACTORS = frozenset({
+    "world-of-metarang-governance-app[bot]",
+    "github-actions[bot]",
+})
+
+README_LOCALE_RE = re.compile(r"(?:^|/)README(?:\.[a-z]{2,5})?\.md$")
 
 BYPASS_PATTERNS = (
     re.compile(r"\bnosemgrep\b", re.IGNORECASE),
@@ -126,6 +153,7 @@ AE_MOD_EXEMPT_NAMES = frozenset({
     "arbitration-council.js",
     "modular_anti_hardcode_auditor.py",
     "cross_repo_contract_arbiter.py",
+    "deterministic_spec_auditor.py",
 })
 
 
@@ -212,10 +240,10 @@ def _evaluate_ae_mod_rules(
                 ))
 
     if touches_gs_or_contract and not is_bot:
-        if sheets_simulator_passed is False or (sheets_simulator_passed is None and not touches_simulator_test):
+        if sheets_simulator_passed is not True:
             results.append((
                 "AE-SIM-04",
-                "AE-SIM-04: PR modifies `.gs` or `master-sheet-contract.json` without a verified Node `vm` `SpreadsheetApp` simulator test pass.",
+                "AE-SIM-04: PR modifies `.gs` or `master-sheet-contract.json` without a verified Node `vm` `SpreadsheetApp` simulator test execution pass (`sheets_simulator_passed: true`).",
             ))
 
     return results
@@ -244,18 +272,16 @@ def _is_official_stage_promotion_pr(
 
 
 def _extract_stage_k6_evidence(pr_body: str, pr_comments: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
-    """Extract the latest valid JSON payload from `<!-- METARANG-STAGE-K6-EVIDENCE {...} -->`."""
-    candidates: list[str] = []
-    if pr_body:
-        candidates.append(pr_body)
-    for c in pr_comments or []:
-        if isinstance(c, dict):
-            candidates.append(str(c.get("body") or ""))
-        elif isinstance(c, str):
-            candidates.append(c)
-
+    """Extract the latest valid JSON payload from trusted bot comments ONLY (never from pr_body)."""
+    _ = pr_body  # Explicitly ignored to prevent PR-body spoofing of AUD-05 evidence (GAP-GOV-003)
     latest: dict[str, Any] | None = None
-    for text in candidates:
+    for c in pr_comments or []:
+        if not isinstance(c, dict):
+            continue
+        comment_author = str(c.get("author") or "").strip().lower()
+        if comment_author not in TRUSTED_K6_EVIDENCE_AUTHORS:
+            continue
+        text = str(c.get("body") or "")
         for m in STAGE_K6_EVIDENCE_RE.finditer(text):
             try:
                 parsed = json.loads(m.group(1))
@@ -264,6 +290,15 @@ def _extract_stage_k6_evidence(pr_body: str, pr_comments: list[dict[str, Any]] |
             except json.JSONDecodeError:
                 continue
     return latest
+
+
+def _is_valid_workflow_run_id(val: Any) -> bool:
+    if isinstance(val, bool) or val is None:
+        return False
+    if isinstance(val, int):
+        return val > 0
+    s = str(val).strip()
+    return s.isdigit() and int(s) > 0
 
 
 def _shas_match(actual_sha: str, expected_sha: str) -> bool:
@@ -303,15 +338,36 @@ def _extract_task_uid(title: str = "", body: str = "") -> str:
     return ""
 
 
-def _is_dependabot_pr(author: str = "", head_ref: str = "", labels: set[str] | None = None, is_dependabot_flag: bool = False) -> bool:
-    if is_dependabot_flag:
-        return True
+def _is_dependabot_pr(
+    author: str = "",
+    head_ref: str = "",
+    labels: set[str] | None = None,
+    is_dependabot_flag: bool = False,
+    *,
+    author_id: int | None = None,
+    author_type: str = "",
+    changed_files: list[str] | None = None,
+) -> bool:
+    """Verify authentic dependabot[bot] identity (GAP-GOV-004): never trust branch prefix or labels."""
+    _ = (head_ref, labels, is_dependabot_flag)
     login = str(author or "").strip().lower()
-    if login in ("dependabot[bot]", "dependabot", "app/dependabot"):
-        return True
-    if str(head_ref or "").lower().startswith("dependabot/"):
-        return True
-    return False
+    if login != "dependabot[bot]":
+        return False
+    if is_verified_dependabot_actor is not None:
+        actor_ok = is_verified_dependabot_actor(
+            login=login,
+            user_id=author_id,
+            user_type=author_type,
+        )
+    else:
+        actor_ok = (author_id is not None and int(author_id) == DEPENDABOT_USER_ID) or str(author_type or "").strip().lower() == "bot"
+    if not actor_ok:
+        return False
+    if changed_files is not None and len(changed_files) > 0 and evaluate_dependabot_manifest_scope is not None:
+        scope_ok, _ = evaluate_dependabot_manifest_scope(changed_files)
+        if not scope_ok:
+            return False
+    return True
 
 
 def build_dependabot_maint_uid(repo: str) -> str:
@@ -354,8 +410,20 @@ def _pr_priority_key(pr_meta: dict[str, Any]) -> tuple[int, int, int]:
         for lbl in raw_labels
         if lbl
     }
-    is_dep = _is_dependabot_pr(author, head_ref, labels, bool(pr_meta.get("is_dependabot") or pr_meta.get("isDependabot")))
-    is_bot = bool(pr_meta.get("is_bot") or pr_meta.get("isBot") or author.lower().endswith("[bot]") or is_dep)
+    author_id_raw = pr_meta.get("author_id") if pr_meta.get("author_id") is not None else pr_meta.get("authorId")
+    author_id = int(author_id_raw) if author_id_raw is not None and str(author_id_raw).isdigit() else None
+    author_type = str(pr_meta.get("author_type") or pr_meta.get("authorType") or "")
+    if not author_type and author_id is None and author.strip().lower() == "dependabot[bot]" and bool(pr_meta.get("is_bot") or pr_meta.get("isBot") or pr_meta.get("is_dependabot") or pr_meta.get("isDependabot")):
+        author_type = "Bot"
+    is_dep = _is_dependabot_pr(
+        author,
+        head_ref,
+        labels,
+        False,
+        author_id=author_id,
+        author_type=author_type,
+    )
+    is_bot = bool(author_type.lower() == "bot" or is_dep or author.strip().lower() in TRUSTED_AUTOMERGE_ACTORS)
     task_uid = str(pr_meta.get("task_uid") or _extract_task_uid(title, body)).upper()
     has_real_uid = bool(task_uid) and not task_uid.startswith("MR-MAINT-DEPS-")
 
@@ -387,16 +455,41 @@ def _extract_dependabot_package_scope(meta: dict[str, Any]) -> str:
     return m.group(1) if m else ""
 
 
-def is_dependabot_lease_stale_or_failing(meta: dict[str, Any], now_utc: datetime | None = None) -> bool:
+def _meta_is_verified_dependabot(meta: dict[str, Any]) -> bool:
     author = str(meta.get("author") or meta.get("pr_author") or "")
     head_ref = str(meta.get("head_ref") or meta.get("headRef") or "")
+    author_id_raw = meta.get("author_id") if meta.get("author_id") is not None else meta.get("authorId")
+    author_id = int(author_id_raw) if author_id_raw is not None and str(author_id_raw).isdigit() else None
+    author_type = str(meta.get("author_type") or meta.get("authorType") or "")
+    if not author_type and author_id is None and author.strip().lower() == "dependabot[bot]":
+        author_type = "Bot"
+    raw_files = meta.get("files")
+    changed_files: list[str] | None = None
+    if isinstance(raw_files, list) and raw_files:
+        changed_files = [
+            str(item.get("filename") if isinstance(item, dict) else item or "")
+            for item in raw_files
+            if item
+        ]
+    return _is_dependabot_pr(
+        author,
+        head_ref,
+        None,
+        False,
+        author_id=author_id,
+        author_type=author_type,
+        changed_files=changed_files,
+    )
+
+
+def is_dependabot_lease_stale_or_failing(meta: dict[str, Any], now_utc: datetime | None = None) -> bool:
     raw_labels = meta.get("labels") or []
     labels = {
         str(lbl.get("name") if isinstance(lbl, dict) else lbl or "").strip().lower()
         for lbl in raw_labels
         if lbl
     }
-    if not _is_dependabot_pr(author, head_ref, labels, bool(meta.get("is_dependabot") or meta.get("isDependabot"))):
+    if not _meta_is_verified_dependabot(meta):
         return False
 
     if bool(meta.get("ci_failing") or meta.get("ciFailing")):
@@ -443,18 +536,8 @@ def _is_superseded_overlap(
     other_title = str(other_meta.get("title") or "")
     my_is_bot = bool(my_meta.get("is_bot"))
     other_is_bot = bool(other_meta.get("is_bot"))
-    my_is_dep = _is_dependabot_pr(
-        str(my_meta.get("author") or ""),
-        str(my_meta.get("head_ref") or my_meta.get("headRef") or ""),
-        None,
-        bool(my_meta.get("is_dependabot") or my_meta.get("isDependabot")),
-    )
-    other_is_dep = _is_dependabot_pr(
-        str(other_meta.get("author") or ""),
-        str(other_meta.get("head_ref") or other_meta.get("headRef") or ""),
-        None,
-        bool(other_meta.get("is_dependabot") or other_meta.get("isDependabot")),
-    )
+    my_is_dep = _meta_is_verified_dependabot(my_meta)
+    other_is_dep = _meta_is_verified_dependabot(other_meta)
 
     # TH-04 Promotion Protection (GOV-STAGE-11):
     # Official stage promotion PRs (`staging -> main` and `promote/<TASK-UID> -> main`)
@@ -513,17 +596,27 @@ def resolve_th04_priority_lease(
         other_num = int(ov.get("pr_number") or ov.get("prNumber") or 0)
         other_author = str(ov.get("author") or "")
         other_head_ref = str(ov.get("head_ref") or ov.get("headRef") or "")
+        other_author_id_raw = ov.get("author_id") if ov.get("author_id") is not None else ov.get("authorId")
+        other_author_id = int(other_author_id_raw) if other_author_id_raw is not None and str(other_author_id_raw).isdigit() else None
+        other_author_type = str(ov.get("author_type") or ov.get("authorType") or "")
+        if not other_author_type and other_author_id is None and other_author.strip().lower() == "dependabot[bot]":
+            other_author_type = "Bot"
         other_is_dep = _is_dependabot_pr(
             other_author,
             other_head_ref,
             None,
-            bool(ov.get("is_dependabot") or ov.get("isDependabot")),
+            False,
+            author_id=other_author_id,
+            author_type=other_author_type,
+            changed_files=shared,
         )
         other_meta = {
             "pr_number": other_num,
             "title": ov.get("title") or ov.get("pr_title") or "",
             "body": ov.get("body") or ov.get("pr_body") or "",
             "author": other_author,
+            "author_id": other_author_id,
+            "author_type": other_author_type,
             "head_ref": other_head_ref,
             "base_ref": ov.get("base_ref") or ov.get("baseRef") or "",
             "labels": ov.get("labels") or [],
@@ -533,7 +626,7 @@ def resolve_th04_priority_lease(
             "ci_conclusion": ov.get("ci_conclusion") or ov.get("ciConclusion") or "",
             "mergeable_state": ov.get("mergeable_state") or ov.get("mergeableState") or "",
             "is_stale": bool(ov.get("is_stale") or ov.get("isStale")),
-            "is_bot": bool(ov.get("is_bot") or ov.get("isBot") or other_author.lower().endswith("[bot]") or other_is_dep),
+            "is_bot": bool(other_author_type.lower() == "bot" or other_is_dep or other_author.strip().lower() in TRUSTED_AUTOMERGE_ACTORS),
             "is_dependabot": other_is_dep,
             "task_uid": ov.get("task_uid") or _extract_task_uid(str(ov.get("title") or ""), str(ov.get("body") or "")),
         }
@@ -627,9 +720,33 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         for lbl in pr_labels_raw
         if lbl
     }
-    is_dependabot = _is_dependabot_pr(pr_author, pr_head_ref, pr_labels, bool(context.get("is_dependabot", False)))
-    is_bot = bool(context.get("is_bot", False) or is_dependabot)
     files: list[dict[str, Any]] = list(context.get("files") or [])
+    changed_paths = [str(f.get("filename") or "") for f in files if f.get("filename")]
+    pr_author_id_raw = context.get("pr_author_id") if context.get("pr_author_id") is not None else context.get("author_id")
+    pr_author_id = int(pr_author_id_raw) if pr_author_id_raw is not None and str(pr_author_id_raw).isdigit() else None
+    pr_author_type = str(context.get("pr_author_type") or context.get("author_type") or "").strip()
+    if not pr_author_type and pr_author_id is None and pr_author.strip().lower() == "dependabot[bot]" and bool(context.get("is_bot") or context.get("is_dependabot")):
+        pr_author_type = "Bot"
+    is_dependabot = _is_dependabot_pr(
+        pr_author,
+        pr_head_ref,
+        pr_labels,
+        False,
+        author_id=pr_author_id,
+        author_type=pr_author_type,
+        changed_files=changed_paths,
+    )
+    is_trusted_automerge = (
+        "automation:auto-merge" in pr_labels
+        and pr_author.strip().lower() in TRUSTED_AUTOMERGE_ACTORS
+    )
+    is_bot = bool(
+        is_dependabot
+        or is_trusted_automerge
+        or pr_author_type.lower() == "bot"
+        or pr_author.strip().lower() in TRUSTED_AUTOMERGE_ACTORS
+        or (bool(context.get("is_bot", False)) and not pr_author_type and (not pr_author or pr_author.strip().lower().endswith("[bot]")))
+    )
     concurrent_overlaps: list[dict[str, Any]] = list(context.get("concurrent_overlaps") or [])
     base_doc_revs: dict[str, str] = dict(context.get("base_doc_revs") or {})
     head_doc_revs: dict[str, str] = dict(context.get("head_doc_revs") or {})
@@ -947,11 +1064,13 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
                 aud05_reasons.append(f"`unexpected_403` must be `0` (got `{k6_evidence.get('unexpected_403')}`)")
             if k6_evidence.get("unexpected_5xx") != 0:
                 aud05_reasons.append(f"`unexpected_5xx` must be `0` (got `{k6_evidence.get('unexpected_5xx')}`)")
-            expected_sha = stage_head_sha or pr_head_sha
+            if not _is_valid_workflow_run_id(k6_evidence.get("workflow_run_id")):
+                aud05_reasons.append("missing valid `workflow_run_id` in trusted bot k6 evidence")
+            expected_sha = (stage_head_sha or pr_head_sha) if pr_head_ref.lower() == stage_branch.lower() else pr_head_sha
             ev_sha = str(k6_evidence.get("staging_sha") or k6_evidence.get("head_sha") or k6_evidence.get("sha") or "")
             if expected_sha and not _shas_match(ev_sha, expected_sha):
                 aud05_reasons.append(
-                    f"evidence SHA `{ev_sha or 'MISSING'}` does not match staging SHA `{expected_sha[:12]}`"
+                    f"evidence SHA `{ev_sha or 'MISSING'}` does not match expected promotion SHA `{expected_sha[:12]}`"
                 )
         if aud05_reasons:
             audit_rule_codes.append("AUD-05")
@@ -992,7 +1111,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         if fname == "LICENSE" and str(f.get("status") or "") == "removed":
             docs_rule_codes.append("DOC-02")
             docs_findings.append("Constitutional GNU AGPL-3.0 `LICENSE` file cannot be removed.")
-        if fname.endswith(("README.md", "README.fa.md", "README.ar.md")):
+        if README_LOCALE_RE.search(fname):
             removed_lines = _extract_removed_lines(str(f.get("patch") or ""))
             added_lines = _extract_added_lines(str(f.get("patch") or ""))
             removed_revs = [m.group(1) for ln in removed_lines for m in [DOC_REV_RE.search(ln)] if m]
