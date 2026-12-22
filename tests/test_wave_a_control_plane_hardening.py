@@ -167,7 +167,13 @@ def test_wave_a_workflow_hygiene_and_cascade_wiring():
     ai_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ai-spec-gate.yml").read_text(encoding="utf-8")
     assert "gemini-2.5-flash" in ai_wf
     assert "gemini-2.5-flash-lite" in ai_wf
+    assert "GEMINI_API_KEY_POOL" in ai_wf
     assert "GEMINI_API_KEY_FALLBACK" in ai_wf
+    assert "parseKeyPool" in ai_wf
+    assert "maskKeyFingerprint" in ai_wf
+    assert "shardOffset" in ai_wf
+    assert "x-goog-api-key" in ai_wf
+    assert "^AIza" not in ai_wf
     assert "QUOTA-EXHAUSTED-DETERMINISTIC-SPEC-AUDIT" in ai_wf
     assert "deterministic_spec_auditor.py" in ai_wf
 

@@ -26,6 +26,8 @@ on:
     secrets:
       GEMINI_API_KEY:
         required: false
+      GEMINI_API_KEY_POOL:
+        required: false
       GEMINI_API_KEY_FALLBACK:
         required: false
 
@@ -63,6 +65,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_POOL: ${{ secrets.GEMINI_API_KEY_POOL }}
           GEMINI_API_KEY_FALLBACK: ${{ secrets.GEMINI_API_KEY_FALLBACK }}
           GEMINI_PRIMARY_MODEL: "gemini-3.8-flash"
           IS_HUB_TRACKED: ${{ inputs.is_hub_tracked }}
@@ -95,10 +98,42 @@ jobs:
             // Emergency Architect Override (audited in PR comment)
             const hasOverride = labels.includes("override:architect");
 
-            const candidateKeys = [
+            // Parse single + comma/whitespace-separated key pool (accepts AQ.* and AIza* with zero prefix lock)
+            const parseKeyPool = (...rawValues) => {
+              const seen = new Set();
+              const parsed = [];
+              for (const raw of rawValues) {
+                for (const part of String(raw || "").split(/[\s,;]+/)) {
+                  const trimmed = part.trim();
+                  if (trimmed && !seen.has(trimmed)) {
+                    seen.add(trimmed);
+                    parsed.push(trimmed);
+                  }
+                }
+              }
+              return parsed;
+            };
+            const maskKeyFingerprint = (k) => {
+              const s = String(k || "");
+              if (s.length <= 8) return "***";
+              const prefix = s.startsWith("AQ.") ? "AQ." : s.slice(0, 4);
+              return `${prefix}...${s.slice(-4)}`;
+            };
+            const rawPoolKeys = parseKeyPool(
+              process.env.GEMINI_API_KEY_POOL,
               process.env.GEMINI_API_KEY,
-              process.env.GEMINI_API_KEY_FALLBACK,
-            ].map(k => String(k || "").trim()).filter(Boolean);
+              process.env.GEMINI_API_KEY_FALLBACK
+            );
+            // Deterministic shard indexing spreads concurrent PRs across GCP projects while cascading through all keys
+            const shardSeed = `${context.repo.repo}:${pr.number}`;
+            let shardHash = 0;
+            for (let i = 0; i < shardSeed.length; i++) {
+              shardHash = ((shardHash * 31) + shardSeed.charCodeAt(i)) >>> 0;
+            }
+            const shardOffset = rawPoolKeys.length > 0 ? (shardHash % rawPoolKeys.length) : 0;
+            const candidateKeys = rawPoolKeys.length > 0
+              ? [...rawPoolKeys.slice(shardOffset), ...rawPoolKeys.slice(0, shardOffset)]
+              : [];
 
             if (candidateKeys.length === 0) {
               if (pr.head && pr.head.repo && pr.head.repo.fork) {
@@ -110,9 +145,10 @@ jobs:
                   .write();
                 return;
               }
-              core.setFailed("Missing Organization Secret: GEMINI_API_KEY");
+              core.setFailed("Missing Organization Secret: GEMINI_API_KEY / GEMINI_API_KEY_POOL");
               return;
             }
+            core.info(`Loaded ${candidateKeys.length} deduplicated Gemini key(s); deterministic shard offset=${shardOffset} (primary=${maskKeyFingerprint(candidateKeys[0])}).`);
 
             let issueText = "No linked issue provided; verify code quality, security, and PR description consistency.";
             const issueRegex = /(?:Closes|Fixes|Resolves)\s+\[?(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)\]?(?:\([^)]*\))?/gi;
@@ -246,17 +282,20 @@ jobs:
 
             for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
               const apiKey = candidateKeys[keyIdx];
-              const keyLabel = keyIdx === 0 ? "primary-key" : `fallback-key-${keyIdx}`;
+              const keyLabel = `key#${keyIdx + 1}(${maskKeyFingerprint(apiKey)})`;
               for (const model of candidateModels) {
                 for (let attempt = 1; attempt <= backoffDelaysMs.length; attempt++) {
                   usedModel = model;
                   totalAttempts += 1;
                   try {
                     resp = await fetch(
-                      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+                      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
                       {
                         method: "POST",
-                        headers: { "Content-Type": "application/json" },
+                        headers: {
+                          "Content-Type": "application/json",
+                          "x-goog-api-key": apiKey,
+                        },
                         signal: AbortSignal.timeout(60000),
                         body: JSON.stringify({
                           contents: [{ parts: [{ text: prompt }] }],
