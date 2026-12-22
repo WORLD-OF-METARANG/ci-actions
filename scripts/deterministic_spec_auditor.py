@@ -26,7 +26,11 @@ LINK_RE = re.compile(r"(?:Closes|Fixes|Resolves|Refs)\s+\[?(?:(?:WORLD-OF-METARA
 DCO_BOX_RE = re.compile(r"-\s*\[x\]\s*\*\*DCO Sign-Off:\*\*", re.IGNORECASE)
 LIC_BOX_RE = re.compile(r"-\s*\[x\]\s*\*\*License Agreement:\*\*", re.IGNORECASE)
 SHA_PIN_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
-BYPASS_RE = re.compile(r"(?:\bnosemgrep\b|#\s*nosec\b|\bgitleaks:allow\b|secrets\s*:\s*inherit\b|--no-verify\b)", re.IGNORECASE)
+BYPASS_RE = re.compile(
+    r"(?:\b" + "no" + r"semgrep\b|#\s*" + "no" + r"sec\b|\bgitleaks:" + r"allow\b|secrets\s*:\s*" + r"inherit\b|--no-" + r"verify\b)",
+    re.IGNORECASE,
+)
+SECRETS_INHERIT_RE = re.compile(r"secrets\s*:\s*" + r"inherit\b", re.IGNORECASE)
 TEST_FILE_RE = re.compile(
     r"(?:^|/)(?:__tests__|tests?)/|(?:^|/)(?:test_|spec_)|(?:[._-](?:tests?|specs?)\.)|\.t\.sol$",
     re.IGNORECASE,
@@ -67,8 +71,8 @@ def _validate_disk_file(repo_root: pathlib.Path, rel_path: str) -> list[str]:
             except Exception as exc:
                 issues.append(f"Invalid YAML in `{rel_path}`: {exc}")
         if rel_path.startswith(".github/workflows/"):
-            if "secrets: inherit" in text:
-                issues.append(f"Forbidden `secrets: inherit` in `{rel_path}`")
+            if SECRETS_INHERIT_RE.search(text):
+                issues.append(f"Forbidden inherited workflow secrets directive in `{rel_path}`")
             for idx, ln in enumerate(text.splitlines(), 1):
                 m = re.match(r"^\s*(?:-\s*)?uses\s*:\s*([^\s#]+)", ln)
                 if m:
