@@ -14,6 +14,12 @@ def test_post_merge_doc_sync_eliminates_silent_gh006_swallow_and_is_idempotent(t
     assert "pull-requests: write" in wf
     assert "client-id: ${{ secrets.GOVERNANCE_APP_ID }}" in wf
     assert "gh pr create" in wf
+    import re as _re
+    for wf_file in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for idx, line in enumerate(wf_file.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("if:") and _re.search(r"(?<![A-Za-z0-9_])secrets\.", stripped):
+                raise AssertionError(f"GitHub Actions forbids secrets.* in if: condition ({wf_file.name}:{idx})")
 
     sync_mod = runpy.run_path(str(ROOT / "scripts" / "post_merge_doc_sync.py"))
     sync_repo_docs = sync_mod["sync_repo_docs"]
