@@ -8,11 +8,11 @@
   <meta itemprop="inLanguage" content="tr-TR" />
 </div>
 
-![Denetim Sürümü](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40 Depo Hazırlığı](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operasyonel Akış](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+![Denetim Sürümü](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![Kurum Depo Hazırlığı](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operasyonel Akış](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **Resmi Diller (7/7):** [English](../../README.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md)
 
-> **Mimari Rol (`devops-cybersecurity` · `REPO-003`):** Doğrulanmış `@v2` hareketli etiketi üzerinden 40 **Metarang Açık Kaynak Metaverse** deposunun tamamını yöneten değiştirilemez `Tier-0-Constitutional` DevSecOps, istisnasız CI/CD ve yapay zekâ Red Team yönetişim motoru.
+> **Mimari Rol (`devops-cybersecurity` · `REPO-003`):** Doğrulanmış `@v2` hareketli etiketi üzerinden aktif **Metarang Açık Kaynak Metaverse** depolarının tamamını (güncel 41 depo, `repo-registry.json` ile dinamik yönetimli) yöneten değiştirilemez `Tier-0-Constitutional` DevSecOps, istisnasız CI/CD ve yapay zekâ Red Team yönetişim motoru.
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG/ci-actions` — Merkezi DevSecOps, Yönetişim ve İstisnasız CI/CD Motoru (`@v2`)
@@ -21,7 +21,7 @@
 
 ## 1. Mimari Rol ve 4B Yönetişim Taksonomisi (4D Taxonomy)
 
-`WORLD-OF-METARANG/ci-actions` (`REPO-003` / operasyonel takma ad `REPO-038`, `AGPL-3.0-only` lisanslı), 40 **Metarang Açık Kaynak Metaverse** deposunun tamamında anayasal mühendislik standartlarını uygulayan değiştirilemez merkezi DevSecOps, Git Yönetişimi ve Sürekli Entegrasyon motorudur. Doğrulanmış `@v2` ana hareketli etiketi aracılığıyla tüketilen bu depo, eski depo-bazlı CI betiklerini deterministik **ci-actions@v2 Dörtlü Zorunlu Kalite Kapısı**, çoklu teknoloji yığını derleme ve güvenlik doğrulaması, alana özgü Pull Request koruyucuları ve bağlam farkındalıklı Gemini AI Red Team sızma testi ajanı ile değiştirir.
+`WORLD-OF-METARANG/ci-actions` (`REPO-003` / operasyonel takma ad `REPO-038`, `AGPL-3.0-only` lisanslı), aktif **Metarang Açık Kaynak Metaverse** depolarının tamamında (güncel 41 depo, `repo-registry.json` ile dinamik yönetimli) anayasal mühendislik standartlarını uygulayan değiştirilemez merkezi DevSecOps, Git Yönetişimi ve Sürekli Entegrasyon motorudur. Doğrulanmış `@v2` ana hareketli etiketi aracılığıyla tüketilen bu depo, eski depo-bazlı CI betiklerini deterministik **ci-actions@v2 Dörtlü Zorunlu Kalite Kapısı**, çoklu teknoloji yığını derleme ve güvenlik doğrulaması, alana özgü Pull Request koruyucuları ve bağlam farkındalıklı Gemini AI Red Team sızma testi ajanı ile değiştirir.
 
 **Zaman Tüneli Tekli Oturum Açma (SSO)** üzerinden kimliği doğrulanan insan katkıcılar veya otonom mühendislik ajanları tarafından açılan her Pull Request, birleştirilmeden önce dört zorunlu doğrulama aşamasından geçer. Birleştirme ve şartname doğrulaması tamamlandığında, doğrulanmış katkıcı üst verileri (`Citizen-ID`, `Task-UID` ve KPI puanları) doğrudan `WORLD-OF-METARANG/task-hub` içinde tutulan **XP Katkı Defteri ve Uluslararası Özgeçmiş** kayıtlarına işlenir.
 
@@ -44,7 +44,7 @@
 
 ## 2. Depolar Arası Mimari ve Yürütme Akışları
 
-`ci-actions@v2`, **Metarang Açık Kaynak Metaverse** yürütme düzleminin kökünde yer aldığından yeniden kullanılabilir bir iş akışı imzasında, bileşik aksiyon çıktısında veya merkezi politika dosyasında yapılan her uyumsuz değişiklik aynı anda 40 alt deponun tamamını etkiler. Altı atomik kilit eşi bu depo ile sıkı sözleşme bağlantısına sahiptir:
+`ci-actions@v2`, **Metarang Açık Kaynak Metaverse** yürütme düzleminin kökünde yer aldığından yeniden kullanılabilir bir iş akışı imzasında, bileşik aksiyon çıktısında veya merkezi politika dosyasında yapılan her uyumsuz değişiklik aynı anda aktif alt depoların tamamını (güncel 41 depo) etkiler. Altı atomik kilit eşi bu depo ile sıkı sözleşme bağlantısına sahiptir:
 
 - **`task-hub`:** `METARANG-HUB-META` konu bağlantısını, `Task-UID`, `Citizen-ID` ve XP/KPI atıflarını doğrular.
 - **`audit-engine`:** PR'larda **ci-actions@v2 Dörtlü Zorunlu Kalite Kapısı** kontrollerini uygular ve Plane A sürekli telemetrisinde `ci-actions` deposunun kendisini denetler.
@@ -57,7 +57,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -93,7 +93,7 @@ AI Red Team ajanı (`Kapı 3`) ile AI Şartname Sert Kapısı (`Kapı 4`) arası
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -121,7 +121,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%` (CI-for-CI testleriyle sıkı biçimde zorunlu) |
 | `lf_line_endings_enforced` | `true` (`.gitattributes` + ikili bayt denetimi) |
 | `secrets_inherit_occurrences` | `0` (açık gizli anahtar aktarımı zorunludur) |
-| `gate_status_repo_count` / `actual_org_repo_count` | `39` bildirilen / `40` aktif depo (`SEC-CI-05` altında izleniyor) |
+| `gate_status_repo_count` / `actual_org_repo_count` | `repo-registry.json` üzerinden dinamik senkronize (41 aktif depo) (`SEC-CI-05` altında izleniyor) |
 
 ---
 
@@ -308,14 +308,14 @@ Etiketli sürümlerde (`v2.*.*`), `.github/workflows/ci-and-floating-tag.yml` ö
 | Bulgu Kimliği | Önem | Konum | Doğrulanmış Adli Gözlem |
 | :--- | :---: | :--- | :--- |
 | **SEC-CI-01** | **HIGH** | `actions/scan-secrets/action.yml:13-17` | `gitleaks_8.21.2_linux_x64.tar.gz` arşivini `curl -sSL` ile indirip sabitlenmiş bir SHA-256 sağlama toplamını doğrulamadan `/usr/local/bin/gitleaks` yoluna kuruyor. |
-| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | Küresel izin listesi 40 deponun tamamında `^\.github/workflows/` ve `^docs/` yollarını muaf tutarak iş akışı YAML ve dokümantasyon dosyalarında gizli bilgi sızıntısı kör noktası oluşturuyor. |
+| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | Küresel izin listesi aktif depoların tamamında (güncel 41 depo) `^\.github/workflows/` ve `^docs/` yollarını muaf tutarak iş akışı YAML ve dokümantasyon dosyalarında gizli bilgi sızıntısı kör noktası oluşturuyor. |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | `metarang-github-actions-unpinned-external-action` kuralı `ERROR` yerine `severity: WARNING` kullanarak değişken üçüncü taraf etiketlerinin Semgrep'te sert başarısızlıktan kaçmasına izin veriyor. |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | Üst düzey `permissions` bloğu, iş bazında en az ayrıcalık yerine küresel olarak geniş `write` izinleri (`contents`, `pull-requests`, `issues`, `security-events`) veriyor. |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` değeri güncel `40` aktif depo yerine `39` olarak kalmış (`audit-engine` `REPO-040` eksik). |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` değeri `repo-registry.json` üzerinden dinamik senkronize (41 aktif depo) olarak kalmış (`audit-engine` `REPO-040` eksik). |
 
 ### 7.2 Hiperölçek Hazırlığı ve Önceliklendirilmiş İyileştirme Yol Haritası
 
-Adli inceleme ayrıca iki hiperölçek darboğazı (`PERF-CI-01`: önbellek olmadan her PR'da Gitleaks ikili indirmesi; `PERF-CI-02`: 40 depoluk PR fırtınalarında titreşimli üstel geri çekilmeden yoksun 30 saniyelik senkron Gemini çağrıları) ve bir test boşluğu (`TEST-CI-01`: `agents/redteam_agent.py` ve `agents/context_collector.py` içindeki 337 satır için 0 birim testi) saptamıştır. İyileştirme `task-hub` üzerinde beş öncelikli görevle izlenmektedir:
+Adli inceleme ayrıca iki hiperölçek darboğazı (`PERF-CI-01`: önbellek olmadan her PR'da Gitleaks ikili indirmesi; `PERF-CI-02`: çoklu depo PR fırtınalarında titreşimli üstel geri çekilmeden yoksun 30 saniyelik senkron Gemini çağrıları) ve bir test boşluğu (`TEST-CI-01`: `agents/redteam_agent.py` ve `agents/context_collector.py` içindeki 337 satır için 0 birim testi) saptamıştır. İyileştirme `task-hub` üzerinde beş öncelikli görevle izlenmektedir:
 
 - **P0 — `MR-CI-01-GITLEAKS-SHA256`:** Gitleaks ikilisini kurmadan önce beklenen SHA-256 özetini sabitleyin ve `sha256sum -c` ile doğrulayın.
 - **P0 — `MR-CI-02-GITLEAKS-ALLOWLIST-TIGHTEN`:** `configs/gitleaks.toml` dosyasından genel `.github/workflows/` ve `docs/` muafiyetlerini kaldırın.

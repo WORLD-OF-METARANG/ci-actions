@@ -8,11 +8,11 @@
   <meta itemprop="inLanguage" content="ru-RU" />
 </div>
 
-![Версия аудита](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![Готовность 40 репозиториев](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 операционных потоков](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+![Версия аудита](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![Готовность репозиториев организации](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 операционных потоков](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **Официальные языки (7/7):** [English](../../README.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md)
 
-> **Архитектурная роль (`devops-cybersecurity` · `REPO-003`):** Неизменяемый конституционный движок уровня `Tier-0-Constitutional` для DevSecOps, безотказного CI/CD и ИИ Red Team, оркестрирующий все 40 репозиториев **Метавселенной Метаранг** через проверенный плавающий тег `@v2`.
+> **Архитектурная роль (`devops-cybersecurity` · `REPO-003`):** Неизменяемый конституционный движок уровня `Tier-0-Constitutional` для DevSecOps, безотказного CI/CD и ИИ Red Team, оркестрирующий все активные репозитории (41 через `repo-registry.json`) **Метавселенной Метаранг** через проверенный плавающий тег `@v2`.
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG/ci-actions` — Центральный движок DevSecOps, управления и CI/CD без исключений (`@v2`)
@@ -21,7 +21,7 @@
 
 ## 1. Архитектурная роль и 4D-таксономия управления
 
-`WORLD-OF-METARANG/ci-actions` (`REPO-003` / операционный псевдоним `REPO-038`, лицензия `AGPL-3.0-only`) — это неизменяемый центральный движок DevSecOps, управления Git и непрерывной интеграции, обеспечивающий соблюдение конституционных инженерных стандартов во всех 40 открытых репозиториях **Метавселенной Метаранг** (**Метавселенная Метаранг** / `WORLD-OF-METARANG`). Подключаемый через проверенный плавающий мажорный тег `@v2`, этот репозиторий заменяет разрозненные скрипты CI детерминированными конвейерами — **Четыре обязательных шлюза ci-actions@v2**, автоматической мультистековой сборкой и проверкой безопасности, доменными фильтрами Pull Request и контекстно-зависимым ИИ-агентом Red Team на базе Gemini.
+`WORLD-OF-METARANG/ci-actions` (`REPO-003` / операционный псевдоним `REPO-038`, лицензия `AGPL-3.0-only`) — это неизменяемый центральный движок DevSecOps, управления Git и непрерывной интеграции, обеспечивающий соблюдение конституционных инженерных стандартов во всех активных открытых репозиториях (41 через `repo-registry.json`) **Метавселенной Метаранг** (**Метавселенная Метаранг** / `WORLD-OF-METARANG`). Подключаемый через проверенный плавающий мажорный тег `@v2`, этот репозиторий заменяет разрозненные скрипты CI детерминированными конвейерами — **Четыре обязательных шлюза ci-actions@v2**, автоматической мультистековой сборкой и проверкой безопасности, доменными фильтрами Pull Request и контекстно-зависимым ИИ-агентом Red Team на базе Gemini.
 
 Каждый Pull Request, открытый участником, прошедшим аутентификацию через **Единый вход «Туннель времени» (SSO)**, либо автономным инженерным агентом, проходит четыре обязательных этапа проверки перед слиянием. После подтверждения соответствия спецификации и слияния верифицированные метаданные контрибьютора (`Citizen-ID`, `Task-UID` и оценки KPI) напрямую записываются в **Реестр опыта XP и международного резюме** в `WORLD-OF-METARANG/task-hub`.
 
@@ -44,7 +44,7 @@
 
 ## 2. Межрепозиторная архитектура и потоки выполнения
 
-Поскольку `ci-actions@v2` находится в корне плоскости исполнения **Метавселенной Метаранг**, любое несовместимое изменение сигнатуры переиспользуемого воркфлоу, вывода композитного экшена или центрального файла политики одновременно затрагивает все 40 зависимых репозиториев. Шесть узлов атомарной блокировки поддерживают жёсткую контрактную связь с этим репозиторием:
+Поскольку `ci-actions@v2` находится в корне плоскости исполнения **Метавселенной Метаранг**, любое несовместимое изменение сигнатуры переиспользуемого воркфлоу, вывода композитного экшена или центрального файла политики одновременно затрагивает все активные зависимые репозитории (41 через `repo-registry.json`). Шесть узлов атомарной блокировки поддерживают жёсткую контрактную связь с этим репозиторием:
 
 - **`task-hub`:** проверяет привязку задач `METARANG-HUB-META`, `Task-UID`, `Citizen-ID` и начисление KPI/XP.
 - **`audit-engine`:** обеспечивает работу **Четырёх обязательных шлюзов ci-actions@v2** на PR и выполняет непрерывный аудит самого `ci-actions` в плоскости Plane A.
@@ -57,7 +57,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -93,7 +93,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -121,7 +121,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%` (жёстко проверяется тестами CI-for-CI) |
 | `lf_line_endings_enforced` | `true` (`.gitattributes` + побайтовая проверка) |
 | `secrets_inherit_occurrences` | `0` (явная передача секретов строго обязательна) |
-| `gate_status_repo_count` против `actual_org_repo_count` | `39` заявлено против `40` активных репозиториев (отслеживается в `SEC-CI-05`) |
+| `gate_status_repo_count` против `actual_org_repo_count` | синхронизировано динамически через `repo-registry.json` (41 активный репозиторий) (отслеживается в `SEC-CI-05`) |
 
 ---
 
@@ -308,10 +308,10 @@ python3 tests/test_workflows_and_actions.py
 | ID находки | Критичность | Расположение | Подтверждённое аудиторское наблюдение |
 | :--- | :---: | :--- | :--- |
 | **SEC-CI-01** | **HIGH** | `actions/scan-secrets/action.yml:13-17` | Загружает `gitleaks_8.21.2_linux_x64.tar.gz` через `curl -sSL` в `/usr/local/bin/gitleaks` без проверки закреплённой контрольной суммы SHA-256 архива. |
-| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | Глобальный список исключений пропускает `^\.github/workflows/` и `^docs/` во всех 40 репозиториях, создавая слепую зону для утечки секретов в YAML и документации. |
+| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | Глобальный список исключений пропускает `^\.github/workflows/` и `^docs/` во всех активных репозиториях (41 через `repo-registry.json`), создавая слепую зону для утечки секретов в YAML и документации. |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | Правило `metarang-github-actions-unpinned-external-action` использует `severity: WARNING` вместо `ERROR`, позволяя изменяемым сторонним тегам не блокировать Semgrep. |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | Раздел `permissions` верхнего уровня выдаёт широкие права `write` (`contents`, `pull-requests`, `issues`, `security-events`) глобально вместо принципа минимальных привилегий на уровне каждой задачи. |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | Поле `total_enforced_repositories` устарело и содержит `39` вместо текущих `40` активных репозиториев (не учтён `audit-engine` `REPO-040`). |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | Решено: динамическая синхронизация с `task-hub/schema/repo-registry.json` (41 активный репозиторий). |
 
 ### 7.2 Гипермасштабная готовность и приоритетная дорожная карта исправлений
 

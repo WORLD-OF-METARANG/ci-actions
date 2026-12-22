@@ -8,11 +8,11 @@
   <meta itemprop="inLanguage" content="ja-JP" />
 </div>
 
-![監査バージョン](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40リポジトリ準備度](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8運用フロー](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+![監査バージョン](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![組織リポジトリ準備度](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8運用フロー](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **公式言語 (7/7):** [English](../../README.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md)
 
-> **アーキテクチャ上の役割 (`devops-cybersecurity` · `REPO-003`):** 検証済みフローティングタグ `@v2` を介して **Metarang オープンソースメタバース** の全40リポジトリを統括する、不変の `Tier-0-Constitutional` 級 DevSecOps・ゼロオーバーライド CI/CD・AIレッドチームガバナンスエンジン。
+> **アーキテクチャ上の役割 (`devops-cybersecurity` · `REPO-003`):** 検証済みフローティングタグ `@v2` を介して **Metarang オープンソースメタバース** の全アクティブ・リポジトリ（現行41・`repo-registry.json` 動的管理）を統括する、不変の `Tier-0-Constitutional` 級 DevSecOps・ゼロオーバーライド CI/CD・AIレッドチームガバナンスエンジン。
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG/ci-actions` — 中央 DevSecOps・ガバナンス・ゼロオーバーライド CI/CD エンジン (`@v2`)
@@ -21,7 +21,7 @@
 
 ## 1. アーキテクチャ上の役割と4次元ガバナンス分類 (4D Taxonomy)
 
-`WORLD-OF-METARANG/ci-actions`（`REPO-003` / 運用エイリアス `REPO-038`、`AGPL-3.0-only` ライセンス）は、**Metarang オープンソースメタバース** の全40オープンソースリポジトリ全体に憲法レベルのエンジニアリング基準を強制する、不変の中央 DevSecOps・Gitガバナンス・継続的インテグレーションエンジンです。検証済みフローティングメジャータグ `@v2` から利用され、従来のリポジトリ個別 CI スクリプトを決定論的な **ci-actions@v2 4段階ゼロオーバーライド品質ゲート**、マルチスタック自動ビルド・セキュリティ検査、ドメイン固有のプルリクエストガード、および Gemini AI ベースのコンテキスト認識型レッドチーム侵入テストエージェントへと置き換えます。
+`WORLD-OF-METARANG/ci-actions`（`REPO-003` / 運用エイリアス `REPO-038`、`AGPL-3.0-only` ライセンス）は、**Metarang オープンソースメタバース** の全アクティブ・オープンソースリポジトリ（現行41・`repo-registry.json` 動的管理）全体に憲法レベルのエンジニアリング基準を強制する、不変の中央 DevSecOps・Gitガバナンス・継続的インテグレーションエンジンです。検証済みフローティングメジャータグ `@v2` から利用され、従来のリポジトリ個別 CI スクリプトを決定論的な **ci-actions@v2 4段階ゼロオーバーライド品質ゲート**、マルチスタック自動ビルド・セキュリティ検査、ドメイン固有のプルリクエストガード、および Gemini AI ベースのコンテキスト認識型レッドチーム侵入テストエージェントへと置き換えます。
 
 **タイムトンネル統合認証 (Time-Tunnel SSO)** で認証された人間のコントリビューター、または自律エンジニアリングエージェントが提出するすべてのプルリクエストは、マージ前に4つの必須検証ステージを通過します。仕様適合確認およびマージ完了後、検証済みメタデータ（`Citizen-ID`、`Task-UID`、KPIスコア）は `WORLD-OF-METARANG/task-hub` が管理する **XP貢献台帳および国際エンジニア実績** へ直接記録されます。
 
@@ -44,7 +44,7 @@
 
 ## 2. リポジトリ横断アーキテクチャと実行フロー
 
-`ci-actions@v2` は **Metarang オープンソースメタバース** 実行プレーンのルートに位置するため、再利用可能ワークフローのシグネチャ、コンポジットアクション出力、または中央ポリシーファイルに対する非互換変更は下流の全40リポジトリへ同時に波及します。6つのアトミックロック連携先と厳密な契約結合を維持しています：
+`ci-actions@v2` は **Metarang オープンソースメタバース** 実行プレーンのルートに位置するため、再利用可能ワークフローのシグネチャ、コンポジットアクション出力、または中央ポリシーファイルに対する非互換変更は下流の全アクティブ・リポジトリ（現行41・`repo-registry.json` 動的管理）へ同時に波及します。6つのアトミックロック連携先と厳密な契約結合を維持しています：
 
 - **`task-hub`:** `METARANG-HUB-META` イシュー紐付け、`Task-UID`、`Citizen-ID`、および XP/KPI 帰属を検証します。
 - **`audit-engine`:** PR上で **ci-actions@v2 4段階ゼロオーバーライド品質ゲート** を強制し、Plane A 継続テレメトリで `ci-actions` 自身を監査します。
@@ -57,7 +57,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -93,7 +93,7 @@ AIレッドチームエージェント（`Gate 3`）と AI仕様ハードゲー�
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -121,7 +121,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%`（CI-for-CI テストにより強制） |
 | `lf_line_endings_enforced` | `true`（`.gitattributes` およびバイナリバイト検査） |
 | `secrets_inherit_occurrences` | `0`（シークレットの明示的引き渡しが必須） |
-| `gate_status_repo_count` 対 `actual_org_repo_count` | 宣言値 `39` 対 稼働中 `40` リポジトリ（`SEC-CI-05` で追跡中） |
+| `gate_status_repo_count` 対 `actual_org_repo_count` | `repo-registry.json` による動的整合済み（現行41リポジトリ）（`SEC-CI-05` で追跡中） |
 
 ---
 
@@ -308,14 +308,14 @@ python3 tests/test_workflows_and_actions.py
 | 所見 ID | 深刻度 | 該当箇所 | 検証済みフォレンジック観察結果 |
 | :--- | :---: | :--- | :--- |
 | **SEC-CI-01** | **HIGH** | `actions/scan-secrets/action.yml:13-17` | `curl -sSL` で `gitleaks_8.21.2_linux_x64.tar.gz` を取得して `/usr/local/bin/gitleaks` へ導入しているが、固定 SHA-256 チェックサムの照合を行っていない。 |
-| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | 共通許可リストが全40リポジトリの `^\.github/workflows/` と `^docs/` を除外しており、ワークフロー YAML や文書内の秘密情報漏洩に死角が生じている。 |
+| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | 共通許可リストが全アクティブ・リポジトリ（現行41・`repo-registry.json` 動的管理）の `^\.github/workflows/` と `^docs/` を除外しており、ワークフロー YAML や文書内の秘密情報漏洩に死角が生じている。 |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | ルール `metarang-github-actions-unpinned-external-action` が `ERROR` ではなく `severity: WARNING` のため、未固定サードパーティタグが Semgrep で強制失敗しない。 |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | トップレベル `permissions` がジョブ単位の最小権限ではなく広範な `write` 権限（`contents`、`pull-requests`、`issues`、`security-events`）を一括付与している。 |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` が現行の `40` リポジトリではなく旧値 `39` のままとなっている（`audit-engine` `REPO-040` が未反映）。 |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` が`repo-registry.json` による動的整合済み（現行41リポジトリ） のままとなっている（`audit-engine` `REPO-040` が未反映）。 |
 
 ### 7.2 ハイパースケール準備度および優先改善ロードマップ
 
-フォレンジック監査では、2件のハイパースケール課題（`PERF-CI-01`: キャッシュ無しでの PR 毎の Gitleaks バイナリ再取得、`PERF-CI-02`: 40リポジトリ同時 PR 集中時にジッター付き指数バックオフを欠く30秒同期 Gemini 呼び出し）と1件のテスト不足（`TEST-CI-01`: `agents/redteam_agent.py`・`agents/context_collector.py` 計337行に対する単体テスト0件）も確認されました。是正は `task-hub` の5つの優先タスクで追跡されています：
+フォレンジック監査では、2件のハイパースケール課題（`PERF-CI-01`: キャッシュ無しでの PR 毎の Gitleaks バイナリ再取得、`PERF-CI-02`: 全アクティブ・リポジトリ同時 PR 集中時にジッター付き指数バックオフを欠く30秒同期 Gemini 呼び出し）と1件のテスト不足（`TEST-CI-01`: `agents/redteam_agent.py`・`agents/context_collector.py` 計337行に対する単体テスト0件）も確認されました。是正は `task-hub` の5つの優先タスクで追跡されています：
 
 - **P0 — `MR-CI-01-GITLEAKS-SHA256`:** Gitleaks バイナリ導入前に期待 SHA-256 ダイジェストを固定し `sha256sum -c` 検証を追加。
 - **P0 — `MR-CI-02-GITLEAKS-ALLOWLIST-TIGHTEN`:** `configs/gitleaks.toml` から包括的な `.github/workflows/`・`docs/` パス除外を削除。

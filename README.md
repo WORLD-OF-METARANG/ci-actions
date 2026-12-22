@@ -8,11 +8,11 @@
   <meta itemprop="inLanguage" content="en-US" />
 </div>
 
-![Audit Version](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40-Repo Readiness](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operational Flows](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+![Audit Version](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![Org Repo Readiness](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8 Operational Flows](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **Official Languages (7/7):** [English](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/README.md) · [فارسی](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.fa.md) · [العربية](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ar.md) · [Русский](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ru.md) · [简体中文](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.zh.md) · [Türkçe](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.tr.md) · [日本語](https://github.com/WORLD-OF-METARANG/ci-actions/blob/main/docs/i18n/README.ja.md)
 
-> **Architectural Role (`devops-cybersecurity` · `REPO-003`):** Immutable Tier-0 Constitutional DevSecOps, Zero-Override CI/CD, and AI Red Team governance engine orchestrating all 40 **WORLD-OF-METARANG** repositories via the verified floating tag `@v2`.
+> **Architectural Role (`devops-cybersecurity` · `REPO-003`):** Immutable Tier-0 Constitutional DevSecOps, Zero-Override CI/CD, and AI Red Team governance engine orchestrating all active **WORLD-OF-METARANG** repositories (currently 41, governed dynamically via `task-hub/schema/repo-registry.json`) via the verified floating tag `@v2`.
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG/ci-actions` — Central DevSecOps, Governance & Zero-Override CI/CD Engine (`@v2`)
@@ -21,7 +21,7 @@
 
 ## 1. Architectural Role & 4D Governance Taxonomy
 
-`WORLD-OF-METARANG/ci-actions` (`REPO-003` / operational alias `REPO-038`, licensed under `AGPL-3.0-only`) is the immutable central DevSecOps, Git Governance, and Continuous Integration engine that enforces constitutional engineering standards across all 40 **WORLD-OF-METARANG** open-source repositories. Consumed through the verified floating major tag `@v2`, this repository replaces legacy per-repo CI scripts with deterministic **Zero-Override CI Gates**, automated multi-stack build and security verification, domain-specific PR guards, and a context-aware Gemini AI Red Team pentesting agent.
+`WORLD-OF-METARANG/ci-actions` (`REPO-003` / operational alias `REPO-038`, licensed under `AGPL-3.0-only`) is the immutable central DevSecOps, Git Governance, and Continuous Integration engine that enforces constitutional engineering standards across all active **WORLD-OF-METARANG** open-source repositories (currently 41, governed dynamically via `task-hub/schema/repo-registry.json`). Consumed through the verified floating major tag `@v2`, this repository replaces legacy per-repo CI scripts with deterministic **Zero-Override CI Gates**, automated multi-stack build and security verification, domain-specific PR guards, and a context-aware Gemini AI Red Team pentesting agent.
 
 Every Pull Request submitted by human contributors authenticated through **Time-Tunnel SSO** or by autonomous engineering agents passes through four mandatory verification stages before merge. Upon merge and specification verification, verified contributor metadata (`Citizen-ID`, `Task-UID`, and KPI scores) feeds directly into the **XP Equity Ledger** maintained in `WORLD-OF-METARANG/task-hub`.
 
@@ -44,7 +44,7 @@ Every Pull Request submitted by human contributors authenticated through **Time-
 
 ## 2. Cross-Repository Architecture & Execution Flows
 
-Because `ci-actions@v2` sits at the root of the **WORLD-OF-METARANG** execution plane, any breaking modification to a reusable workflow signature, composite action output, or central policy file impacts all 40 downstream repositories simultaneously. Six atomic-lock peers maintain tight contract coupling with this repository:
+Because `ci-actions@v2` sits at the root of the **WORLD-OF-METARANG** execution plane, any breaking modification to a reusable workflow signature, composite action output, or central policy file impacts all active downstream repositories (currently 41, governed dynamically via `task-hub/schema/repo-registry.json`) simultaneously. Six atomic-lock peers maintain tight contract coupling with this repository:
 
 - **`task-hub`:** Validates `METARANG-HUB-META` issue linkage, `Task-UID`, `Citizen-ID`, and XP KPI attribution.
 - **`audit-engine`:** Enforces the four Zero-Override gates on PRs and audits `ci-actions` under Plane A continuous telemetry.
@@ -57,7 +57,7 @@ Because `ci-actions@v2` sits at the root of the **WORLD-OF-METARANG** execution 
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -93,7 +93,7 @@ To eliminate concurrent Gemini API `HTTP 429` quota collisions between the AI Re
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -121,7 +121,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%` (strictly enforced by CI-for-CI tests) |
 | `lf_line_endings_enforced` | `true` (`.gitattributes` + binary byte check) |
 | `secrets_inherit_occurrences` | `0` (explicit secret passing mandatory) |
-| `gate_status_repo_count` vs `actual_org_repo_count` | `39` declared vs `40` active (tracked in `SEC-CI-05`) |
+| `gate_status_repo_count` vs `actual_org_repo_count` | Resolved via dynamic `task-hub/schema/repo-registry.json` (41 active repositories) |
 
 ---
 
@@ -308,18 +308,18 @@ The **Zero-Override CI Gates** architecture enforces five constitutional red-lin
 | Finding ID | Severity | Location | Verified Forensic Observation |
 | :--- | :---: | :--- | :--- |
 | **SEC-CI-01** | **HIGH** | `actions/scan-secrets/action.yml:13-17` | Downloads `gitleaks_8.21.2_linux_x64.tar.gz` via `curl -sSL` into `/usr/local/bin/gitleaks` without verifying a pinned SHA-256 tarball checksum. |
-| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | Global allowlist exempts `^\.github/workflows/` and `^docs/` across all 40 repos, creating a secret-leak blind spot in workflow YAML and documentation files. |
+| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | Global allowlist exempts `^\.github/workflows/` and `^docs/` across all active repositories (41 via `repo-registry.json`), creating a secret-leak blind spot in workflow YAML and documentation files. |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | Rule `metarang-github-actions-unpinned-external-action` uses `severity: WARNING` instead of `ERROR`, allowing mutable third-party tags to avoid hard-failing Semgrep. |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | Top-level `permissions` grants broad `write` scopes (`contents`, `pull-requests`, `issues`, `security-events`) globally instead of least-privilege per-job permissions. |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` remains at `39` instead of the current `40` active repositories (`audit-engine` `REPO-040` omitted). |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` Resolved: aligned dynamically with `task-hub/schema/repo-registry.json` (41 active repositories). |
 
 ### 7.2 Hyperscale Readiness & Prioritized Remediation Roadmap
 
-Forensic inspection also identified two hyperscale bottlenecks (`PERF-CI-01`: uncached Gitleaks downloads on every PR; `PERF-CI-02`: 30-second synchronous Gemini calls lacking jittered backoff across 40-repo PR storms) and one test gap (`TEST-CI-01`: 0 unit tests for the 337 LOC in `agents/redteam_agent.py` and `agents/context_collector.py`). Remediation is tracked via five prioritized `task-hub` deliverables:
+Forensic inspection also identified two hyperscale bottlenecks (`PERF-CI-01`: uncached Gitleaks downloads on every PR; `PERF-CI-02`: 30-second synchronous Gemini calls lacking jittered backoff across multi-repo PR storms across active repositories) and one test gap (`TEST-CI-01`: 0 unit tests for the 337 LOC in `agents/redteam_agent.py` and `agents/context_collector.py`). Remediation is tracked via five prioritized `task-hub` deliverables:
 
 - **P0 — `MR-CI-01-GITLEAKS-SHA256`:** Pin and verify `sha256sum -c` before installing the Gitleaks binary.
 - **P0 — `MR-CI-02-GITLEAKS-ALLOWLIST-TIGHTEN`:** Remove blanket `.github/workflows/` and `docs/` allowlist exemptions.
-- **P1 — `MR-CI-03-SEMGREP-ERROR-AND-40REPOS`:** Upgrade unpinned-action Semgrep rule to `ERROR`, update `configs/gate-status.json` to `40`, and scope job-level permissions.
+- **P1 — `MR-CI-03-SEMGREP-ERROR-AND-40REPOS`:** Upgrade unpinned-action Semgrep rule to `ERROR`, align `configs/gate-status.json` dynamically with `task-hub/schema/repo-registry.json` (currently 41), and scope job-level permissions.
 - **P1 — `MR-CI-04-REDTEAM-UNIT-TESTS`:** Add deterministic pytest coverage for Gemini `200`/`429`/`500`, fail-closed keys, and diff truncation to lift audit readiness from `81%` to `95%+`.
 - **P2 — `MR-CI-05-SCANNER-CACHE`:** Add SHA-keyed tool caching for Gitleaks, Semgrep, and Trivy binaries.
 
