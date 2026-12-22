@@ -71,7 +71,7 @@ rules:
       redirect_to/back_url/destination breaks valid deep-link subpaths. Parse URLs
       and validate scheme + host/origin against an explicit allowlist.
     patterns:
-      - pattern-regex: '(?i)\b(?:destination|dest|redirect_?to|redirectTo|back_?url|backURL|backUrl)\b\s*(?:===?|!==?)\s*\b(?:configured|frontEndURL|frontendURL|frontendUrl|allowedOrigin|baseURL|appURL|publicURL)\b'
+      - pattern-regex: '(?im)^[^\n]*\b(?:destination|dest|redirect_?to|redirectTo|back_?url|backURL|backUrl)\b\s*(?:===?|!==?)\s*\b(?:configured|frontEndURL|frontendURL|frontendUrl|allowedOrigin|baseURL|appURL|publicURL)\b[^\n]*$'
       - pattern-not-regex: '(?i)(?:url\.Parse|new\s+URL|\.Hostname\(|\.origin\b|EqualFold|allowedOrigins)'
     metadata:
       category: security
@@ -146,7 +146,7 @@ rules:
       [CI-05 / AUTH-CITIZEN-ID-CASE] Case-sensitive Citizen-ID (`HM-*`) equality
       check detected. Fold case (`toUpperCase()` / `strings.EqualFold`) before comparing.
     patterns:
-      - pattern-regex: '(?i)(?:["'']HM-\d{4,10}["'']\s*(?:===?|!==?)\s*[^\n;)]+|[^\n;(]+\s*(?:===?|!==?)\s*["'']HM-\d{4,10}["''])'
+      - pattern-regex: '(?im)^[^\n]*(?:["'']HM-(?!0{4,10}["''])\d{4,10}["'']\s*(?:===?|!==?)|(?:===?|!==?)\s*["'']HM-(?!0{4,10}["''])\d{4,10}["''])[^\n]*$'
       - pattern-not-regex: '(?i)(?:toUpperCase|toLowerCase|EqualFold|ToUpper|ToLower|strtolower|strtoupper|strcasecmp|\.upper\(|\.lower\()'
     metadata:
       category: security

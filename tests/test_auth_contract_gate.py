@@ -174,15 +174,29 @@ export function isLeadArchitect(user: { code: string; citizenId: string }, allow
 
 
 def test_ci05_semgrep_custom_rules_present_and_valid():
+    import re as _re
     cfg = yaml.safe_load((REPO_ROOT / "configs" / "semgrep-custom-rules.yml").read_text(encoding="utf-8"))
-    rule_ids = {r["id"] for r in cfg["rules"]}
+    by_id = {r["id"]: r for r in cfg["rules"]}
     expected = {
         "metarang-auth-redirect-exact",
         "metarang-auth-cookie-path",
         "metarang-auth-silent-catch",
         "metarang-auth-citizen-id-case",
     }
-    assert expected.issubset(rule_ids), f"Missing Semgrep CI-05 rules: {expected - rule_ids}"
+    assert expected.issubset(set(by_id)), f"Missing Semgrep CI-05 rules: {expected - set(by_id)}"
+    cid_rule = by_id["metarang-auth-citizen-id-case"]
+    pat_pos = cid_rule["patterns"][0]["pattern-regex"]
+    pat_neg = cid_rule["patterns"][1]["pattern-not-regex"]
+    # Case-sensitive real HM ID matches positive and is NOT excluded by negative
+    bad = 'if (user.code === "HM-2000001") return true;'
+    m_bad = _re.search(pat_pos, bad)
+    assert m_bad and not _re.search(pat_neg, m_bad.group(0))
+    # Case-folded HM ID IS excluded by negative across the full matched span
+    good = 'if (user.code.toUpperCase() === "HM-2000001") return true;'
+    m_good = _re.search(pat_pos, good)
+    assert (not m_good) or bool(_re.search(pat_neg, m_good.group(0)))
+    # Placeholder HM-0000000 sentinel does not false-positive
+    assert not _re.search(pat_pos, 'return cid !== "HM-0000000";')
 
 
 def test_ci05_arbitration_gate_vetoes_auth_contract_regression():
