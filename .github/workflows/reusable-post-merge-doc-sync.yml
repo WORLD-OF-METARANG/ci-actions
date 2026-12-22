@@ -92,7 +92,14 @@ jobs:
             git config user.name "metarang-governance[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -s -m "docs(auto-sync): refresh bounded README sections & METARANG-DOC-REV [skip-doc-sync] [skip ci]"
-            git push origin "HEAD:$TARGET_BRANCH"
+            if ! PUSH_ERR=$(git push origin "HEAD:$TARGET_BRANCH" 2>&1); then
+              echo "$PUSH_ERR"
+              if echo "$PUSH_ERR" | grep -qiE "GH006|protected branch|required status checks"; then
+                echo "::notice::Skipped direct push to protected branch '$TARGET_BRANCH' (required status checks active; configure GOVERNANCE_SYNC_TOKEN with bypass rights or sync via PR)."
+                exit 0
+              fi
+              exit 1
+            fi
           else
             echo "No bounded README auto-section changes needed."
           fi
