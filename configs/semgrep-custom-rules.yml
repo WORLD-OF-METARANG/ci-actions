@@ -62,3 +62,96 @@ rules:
       category: security
       cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
       metarang_severity: MEDIUM
+
+  - id: metarang-auth-redirect-exact
+    languages: [go, typescript, javascript]
+    severity: ERROR
+    message: >-
+      [CI-05 / AUTH-REDIRECT-EXACT] Single-origin exact string equality on OAuth
+      redirect_to/back_url/destination breaks valid deep-link subpaths. Parse URLs
+      and validate scheme + host/origin against an explicit allowlist.
+    patterns:
+      - pattern-regex: '(?i)\b(?:destination|dest|redirect_?to|redirectTo|back_?url|backURL|backUrl)\b\s*(?:===?|!==?)\s*\b(?:configured|frontEndURL|frontendURL|frontendUrl|allowedOrigin|baseURL|appURL|publicURL)\b'
+      - pattern-not-regex: '(?i)(?:url\.Parse|new\s+URL|\.Hostname\(|\.origin\b|EqualFold|allowedOrigins)'
+    metadata:
+      category: security
+      cwe: "CWE-601: URL Redirection to Untrusted Site"
+      metarang_rule: AUTH-REDIRECT-EXACT
+      metarang_gate: CI-05
+      metarang_severity: HIGH
+
+  - id: metarang-auth-cookie-path
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      [CI-05 / AUTH-COOKIE-PATH] Auth/session cookie write is missing root
+      `path: "/"` option, causing route-scoped cookie drift across subpaths.
+    patterns:
+      - pattern-either:
+          - pattern: 'setCookie($NAME, $VAL)'
+          - pattern: 'setCookie($NAME, $VAL, { ... })'
+          - pattern: 'Cookies.set($NAME, $VAL)'
+          - pattern: 'Cookies.set($NAME, $VAL, { ... })'
+      - pattern-not: 'setCookie($NAME, $VAL, { ..., path: "/", ... })'
+      - pattern-not: 'Cookies.set($NAME, $VAL, { ..., path: "/", ... })'
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '(?i)^["''](auth|token|access_token|refresh_token|session|sso|jwt|metarang_auth|hm_session)["'']$'
+    metadata:
+      category: security
+      cwe: "CWE-384: Session Fixation"
+      metarang_rule: AUTH-COOKIE-PATH
+      metarang_gate: CI-05
+      metarang_severity: HIGH
+
+  - id: metarang-auth-silent-catch
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      [CI-05 / AUTH-SILENT-CATCH] Empty or comment-only catch block silently
+      swallows auth/session failures. Log or surface the failure and recover cleanly.
+    paths:
+      include:
+        - "*auth*"
+        - "*Auth*"
+        - "*login*"
+        - "*Login*"
+        - "*session*"
+        - "*Session*"
+        - "*sso*"
+        - "*oauth*"
+    patterns:
+      - pattern-either:
+          - pattern: |
+              try {
+                ...
+              } catch ($ERR) {
+              }
+          - pattern: |
+              try {
+                ...
+              } catch {
+              }
+    metadata:
+      category: correctness
+      cwe: "CWE-390: Detection of Error Condition Without Action"
+      metarang_rule: AUTH-SILENT-CATCH
+      metarang_gate: CI-05
+      metarang_severity: HIGH
+
+  - id: metarang-auth-citizen-id-case
+    languages: [go, typescript, javascript, php, python]
+    severity: ERROR
+    message: >-
+      [CI-05 / AUTH-CITIZEN-ID-CASE] Case-sensitive Citizen-ID (`HM-*`) equality
+      check detected. Fold case (`toUpperCase()` / `strings.EqualFold`) before comparing.
+    patterns:
+      - pattern-regex: '(?i)(?:["'']HM-\d{4,10}["'']\s*(?:===?|!==?)\s*[^\n;)]+|[^\n;(]+\s*(?:===?|!==?)\s*["'']HM-\d{4,10}["''])'
+      - pattern-not-regex: '(?i)(?:toUpperCase|toLowerCase|EqualFold|ToUpper|ToLower|strtolower|strtoupper|strcasecmp|\.upper\(|\.lower\()'
+    metadata:
+      category: security
+      cwe: "CWE-178: Improper Handling of Case Sensitivity"
+      metarang_rule: AUTH-CITIZEN-ID-CASE
+      metarang_gate: CI-05
+      metarang_severity: HIGH
+
