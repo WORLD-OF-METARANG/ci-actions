@@ -21,6 +21,8 @@ runs:
         set +e
         semgrep scan \
           --exclude "_ci_actions" \
+          --exclude "**/lib/openzeppelin-contracts/**" \
+          --exclude "**/lib/forge-std/**" \
           --config p/owasp-top-ten \
           --config p/golang \
           --config p/typescript \
