@@ -103,6 +103,122 @@ BUGFIX_TITLE_RE = re.compile(r"^fix(?:\([^)]*\))?!?:", re.IGNORECASE)
 STAGING_PROMOTE_RE = re.compile(r"^promote\s+staging\s+to\s+main\b", re.IGNORECASE)
 PROMOTE_HEAD_BRANCH_RE = re.compile(r"^promote/[A-Za-z0-9._-]+$", re.IGNORECASE)
 STAGE_K6_EVIDENCE_RE = re.compile(r"<!--\s*METARANG-STAGE-K6-EVIDENCE\s+(\{.*?\})\s*-->", re.DOTALL)
+GS_MAX_LOC = 140
+NEW_OPERATIONAL_SCRIPT_MAX_LOC = 300
+OPERATIONAL_SCRIPT_RE = re.compile(r"^scripts/.*\.(?:py|js|mjs|cjs|sh|gs)$", re.IGNORECASE)
+HARDCODED_REPO_COUNT_RE = re.compile(
+    r"(?:\b(?:39|40|41)\s+repositor(?:y|ies)\b|\b(?:TOTAL_REPOS|REPO_COUNT|ACTIVE_REPOS)\s*=\s*(?:39|40|41)\b)",
+    re.IGNORECASE,
+)
+HARDCODED_SHEET_HEADERS_RE = re.compile(r"\b(?:const|let|var)\s+[A-Z0-9_]*HEADERS\s*=\s*\[")
+GS_TAB_SYNC_FN_RE = re.compile(r"^\s*function\s+sync[A-Z][A-Za-z0-9_]*\s*\(", re.MULTILINE)
+SHEETS_SIMULATOR_TEST_RE = re.compile(
+    r"(?:sheets[-_]?modules[-_]?simulator|spreadsheetapp[-_]?sim).*\.(?:test\.)?m?js$",
+    re.IGNORECASE,
+)
+STATIC_REPO_SLUG_ARRAY_RE = re.compile(
+    r"""\[\s*(?:["'](?:WORLD-OF-METARANG/)?(?:web-nextjs|app-reactjs|sso-web|sso-core|core-microservices|task-hub|ci-actions|audit-engine|executive-specs|github-bale-router|multiverse-foundation|shared-sdk|shared-contracts)["']\s*,\s*){5,}""",
+    re.IGNORECASE,
+)
+AE_MOD_EXEMPT_NAMES = frozenset({
+    "arbitration_quorum_gate.py",
+    "arbitration-council.js",
+    "modular_anti_hardcode_auditor.py",
+    "cross_repo_contract_arbiter.py",
+})
+
+
+def _evaluate_ae_mod_rules(
+    files: list[dict[str, Any]],
+    *,
+    is_bot: bool = False,
+    sheets_simulator_passed: bool | None = None,
+) -> list[tuple[str, str]]:
+    """Enforce Living Constitution v2.3.0 rules AE-MOD-01, AE-HC-02, AE-ISO-03, AE-SIM-04."""
+    results: list[tuple[str, str]] = []
+    active_paths = [str(f.get("filename") or "") for f in files if str(f.get("status") or "") != "removed"]
+    touches_gs_or_contract = any(
+        p.lower().endswith(".gs") or p.lower().endswith("master-sheet-contract.json")
+        for p in active_paths
+    )
+    touches_simulator_test = any(SHEETS_SIMULATOR_TEST_RE.search(p) for p in active_paths)
+
+    for f in files:
+        fname = str(f.get("filename") or "")
+        status = str(f.get("status") or "")
+        if not fname or status == "removed":
+            continue
+        low = fname.lower()
+        base = pathlib.Path(fname).name
+        is_non_code = (
+            low.endswith((".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".lock"))
+            or low.startswith(("schema/", "ledger/", "docs/", "catalog/", "audits/"))
+            or bool(TEST_FILE_RE.search(fname))
+            or base in AE_MOD_EXEMPT_NAMES
+        )
+        patch = str(f.get("patch") or "")
+        content = f.get("content")
+        added_lines = _extract_added_lines(patch)
+        scan_text = str(content) if content is not None else "\n".join(added_lines)
+        loc = (
+            len(str(content).splitlines())
+            if content is not None
+            else int(f.get("line_count")) if f.get("line_count") is not None
+            else int(f.get("additions") or len(added_lines))
+        )
+
+        if low.endswith(".gs") and loc > GS_MAX_LOC:
+            results.append((
+                "AE-MOD-01",
+                f"AE-MOD-01: Apps Script module `{fname}` has {loc} LOC (exceeds `<= {GS_MAX_LOC}` LOC ceiling).",
+            ))
+        elif (
+            status == "added"
+            and OPERATIONAL_SCRIPT_RE.match(fname)
+            and not is_non_code
+            and not low.endswith(".gs")
+            and loc > NEW_OPERATIONAL_SCRIPT_MAX_LOC
+        ):
+            results.append((
+                "AE-MOD-01",
+                f"AE-MOD-01: New operational script `{fname}` has {loc} LOC (exceeds `<= {NEW_OPERATIONAL_SCRIPT_MAX_LOC}` LOC ceiling).",
+            ))
+
+        if is_non_code:
+            continue
+
+        hc_hits: list[str] = []
+        if HARDCODED_REPO_COUNT_RE.search(scan_text):
+            hc_hits.append("hardcoded org repository count (39/40/41)")
+        if STATIC_REPO_SLUG_ARRAY_RE.search(scan_text):
+            hc_hits.append("static repo-slug array outside schema/")
+        if low.endswith(".gs") and HARDCODED_SHEET_HEADERS_RE.search(scan_text):
+            hc_hits.append("hardcoded sheet column header map inside .gs")
+        if hc_hits:
+            results.append(("AE-HC-02", f"AE-HC-02: `{fname}` violates anti-hardcode invariant ({'; '.join(hc_hits)})."))
+
+        if low.endswith(".gs"):
+            sync_fns = GS_TAB_SYNC_FN_RE.findall(scan_text)
+            mixes_planes = (
+                "UrlFetchApp.fetch(" in scan_text
+                and "ScriptApp.newTrigger(" in scan_text
+                and ".setValues(" in scan_text
+            )
+            if len(sync_fns) >= 3 or mixes_planes:
+                results.append((
+                    "AE-ISO-03",
+                    f"AE-ISO-03: `{fname}` violates single-responsibility isolation ({len(sync_fns)} tab sync routines or mixed fetch/trigger/write planes).",
+                ))
+
+    if touches_gs_or_contract and not is_bot:
+        if sheets_simulator_passed is False or (sheets_simulator_passed is None and not touches_simulator_test):
+            results.append((
+                "AE-SIM-04",
+                "AE-SIM-04: PR modifies `.gs` or `master-sheet-contract.json` without a verified Node `vm` `SpreadsheetApp` simulator test pass.",
+            ))
+
+    return results
+
 
 
 def _is_official_stage_promotion_pr(
@@ -739,12 +855,22 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
                 f"AUD-05 (GOV-STAGE-11): Official stage-to-main promotion blocked — {'; '.join(aud05_reasons)}."
             )
 
+    # AE-MOD-01..04 (GOV-MODULAR-07): Modular LOC ceilings, anti-hardcode, isolation & Sheets vm simulator
+    ae_mod_hits = _evaluate_ae_mod_rules(
+        files,
+        is_bot=is_bot,
+        sheets_simulator_passed=context.get("sheets_simulator_passed"),
+    )
+    for ae_code, ae_msg in ae_mod_hits:
+        audit_rule_codes.append(ae_code)
+        audit_findings.append(ae_msg)
+
     votes.append({
         "arbiter": "arbiter:audit-engine",
-        "domain": "10-Layer Stability Regression, Test Guard & Stage k6 Evidence (AUD-05)",
+        "domain": "10-Layer Stability Regression, Test Guard, Stage k6 (AUD-05) & Modularity (AE-MOD-01..04)",
         "vote": "VETO" if audit_findings else "APPROVE",
         "rule_codes": sorted(set(audit_rule_codes)) if audit_findings else ["AUD-PASS"],
-        "reasons": audit_findings or ["Zero stability regression, test deletion, binary artifact, or Stage k6 risk detected."],
+        "reasons": audit_findings or ["Zero stability regression, test deletion, binary artifact, Stage k6, or AE-MOD-01..04 risk detected."],
     })
 
     # 5. arbiter:executive-specs-docs

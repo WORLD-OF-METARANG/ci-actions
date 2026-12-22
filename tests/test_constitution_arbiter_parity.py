@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import arbitration_quorum_gate as aqg  # noqa: E402
 
 RULE_CODE_LITERAL_RE = re.compile(
-    r"""["']((?:TH|CI|TOPO|AUD|DOC|CONS)-(?:[0-9]{2}(?:-[A-Z]+)?|PASS|LEASE|QUEUED)|CG-ALGO-01|LOCKSTEP_READY)["']"""
+    r"""["']((?:TH|CI|TOPO|AUD|DOC|CONS)-(?:[0-9]{2}(?:-[A-Z]+)?|PASS|LEASE|QUEUED)|CG-ALGO-01|LOCKSTEP_READY|AE-(?:MOD-01|HC-02|ISO-03|SIM-04))["']"""
 )
 
 
@@ -50,6 +50,8 @@ class TestConstitutionArbiterParityAndAlgoDrift(unittest.TestCase):
         self.assertIn("CG-ALGO-01", enforced_codes)
         self.assertIn("TH-04-QUEUED", enforced_codes)
         self.assertIn("CONS-01", enforced_codes)
+        for ae_code in ("AE-MOD-01", "AE-HC-02", "AE-ISO-03", "AE-SIM-04"):
+            self.assertIn(ae_code, enforced_codes)
 
         missing = enforced_codes - registered_codes
         self.assertEqual(
