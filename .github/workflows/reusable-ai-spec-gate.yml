@@ -264,9 +264,10 @@ jobs:
             ${diffSummary}`;
 
             const primaryModel = String(process.env.GEMINI_PRIMARY_MODEL || "gemini-3.8-flash").trim() || "gemini-3.8-flash";
-            const candidateModels = [...new Set([primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite"])];
+            const candidateModels = [...new Set([primaryModel, "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"])];
             const transientStatuses = new Set([429, 500, 502, 503, 504]);
             const backoffDelaysMs = [5000, 15000, 30000];
+            const maxAttemptsPerKeyModel = candidateKeys.length > 1 ? 1 : backoffDelaysMs.length;
             let resp = null;
             let usedModel = candidateModels[0];
             let lastErr = "";
@@ -284,7 +285,7 @@ jobs:
               const apiKey = candidateKeys[keyIdx];
               const keyLabel = `key#${keyIdx + 1}(${maskKeyFingerprint(apiKey)})`;
               for (const model of candidateModels) {
-                for (let attempt = 1; attempt <= backoffDelaysMs.length; attempt++) {
+                for (let attempt = 1; attempt <= maxAttemptsPerKeyModel; attempt++) {
                   usedModel = model;
                   totalAttempts += 1;
                   try {
@@ -296,7 +297,7 @@ jobs:
                           "Content-Type": "application/json",
                           "x-goog-api-key": apiKey,
                         },
-                        signal: AbortSignal.timeout(60000),
+                        signal: AbortSignal.timeout(45000),
                         body: JSON.stringify({
                           contents: [{ parts: [{ text: prompt }] }],
                           generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
@@ -311,20 +312,33 @@ jobs:
                       core.warning(`Gemini quota 429 (${keyLabel}/${model}) — failing over across cascade.`);
                       break;
                     }
+                    if (resp.status === 404) {
+                      core.warning(`Gemini model unavailable (${keyLabel}/${model} HTTP 404) — skipping to next model.`);
+                      totalAttempts -= 1;
+                      break;
+                    }
                     nonQuotaErrorSeen = true;
                     if (!transientStatuses.has(resp.status)) {
                       core.warning(`Gemini non-retryable error ${lastErr}`);
                       break;
                     }
-                    const delayMs = backoffDelaysMs[attempt - 1];
-                    core.warning(`Gemini transient error attempt ${attempt}/${backoffDelaysMs.length} ${lastErr} — retrying after ${delayMs}ms`);
-                    await new Promise(r => setTimeout(r, delayMs));
+                    if (attempt < maxAttemptsPerKeyModel) {
+                      const delayMs = backoffDelaysMs[attempt - 1];
+                      core.warning(`Gemini transient error attempt ${attempt}/${maxAttemptsPerKeyModel} ${lastErr} — retrying after ${delayMs}ms`);
+                      await new Promise(r => setTimeout(r, delayMs));
+                    } else {
+                      core.warning(`Gemini transient error (${keyLabel}/${model}) — failing over across pool/model cascade.`);
+                    }
                   } catch (e) {
                     nonQuotaErrorSeen = true;
                     lastErr = `(${keyLabel}/${model} network): ${e.message}`;
-                    const delayMs = backoffDelaysMs[attempt - 1];
-                    core.warning(`Gemini network error attempt ${attempt}/${backoffDelaysMs.length} ${lastErr} — retrying after ${delayMs}ms`);
-                    await new Promise(r => setTimeout(r, delayMs));
+                    if (attempt < maxAttemptsPerKeyModel) {
+                      const delayMs = backoffDelaysMs[attempt - 1];
+                      core.warning(`Gemini network error attempt ${attempt}/${maxAttemptsPerKeyModel} ${lastErr} — retrying after ${delayMs}ms`);
+                      await new Promise(r => setTimeout(r, delayMs));
+                    } else {
+                      core.warning(`Gemini timeout/network error (${keyLabel}/${model}) — failing over across pool/model cascade.`);
+                    }
                   }
                 }
                 if (resp && resp.ok) break;
