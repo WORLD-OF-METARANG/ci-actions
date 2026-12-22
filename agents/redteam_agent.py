@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,6 +19,8 @@ from pathlib import Path
 from context_collector import collect_sensitive_context, get_pr_diff
 
 BLOCKING_SEVERITIES = {"CRITICAL", "HIGH", "MEDIUM"}
+GEMINI_RETRY_BACKOFF_SECS = (5, 15, 30)
+TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
 
 
 class QuotaExhaustedError(Exception):
@@ -51,20 +54,47 @@ def call_gemini(api_key: str, model: str, system_prompt: str, user_payload: str)
             "responseMimeType": "application/json",
         },
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="ignore")
-        if exc.code == 429 or "RESOURCE_EXHAUSTED" in err_body or "quota" in err_body.lower():
-            raise QuotaExhaustedError(f"Model `{model}` hit HTTP {exc.code}: {err_body[:300]}") from exc
-        raise RuntimeError(f"Gemini API error ({model}, HTTP {exc.code}): {err_body[:400]}") from exc
+    payload_bytes = json.dumps(body).encode("utf-8")
+    data = None
+    last_quota_err: QuotaExhaustedError | None = None
+    last_runtime_err: RuntimeError | None = None
+    max_attempts = len(GEMINI_RETRY_BACKOFF_SECS)
+
+    for attempt, delay_sec in enumerate(GEMINI_RETRY_BACKOFF_SECS, start=1):
+        req = urllib.request.Request(
+            url,
+            data=payload_bytes,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                break
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="ignore")
+            is_quota = exc.code == 429 or "RESOURCE_EXHAUSTED" in err_body or "quota" in err_body.lower()
+            if exc.code in TRANSIENT_HTTP_STATUSES or is_quota:
+                msg = f"Model `{model}` transient HTTP {exc.code} (attempt {attempt}/{max_attempts}): {err_body[:300]}"
+                print(f"::warning::{msg} — retrying after {delay_sec}s")
+                if is_quota:
+                    last_quota_err = QuotaExhaustedError(msg)
+                else:
+                    last_runtime_err = RuntimeError(msg)
+                time.sleep(delay_sec)
+                continue
+            raise RuntimeError(f"Gemini API error ({model}, HTTP {exc.code}): {err_body[:400]}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            msg = f"Model `{model}` network error (attempt {attempt}/{max_attempts}): {exc}"
+            print(f"::warning::{msg} — retrying after {delay_sec}s")
+            last_runtime_err = RuntimeError(msg)
+            time.sleep(delay_sec)
+            continue
+
+    if data is None:
+        if last_quota_err is not None:
+            raise last_quota_err
+        raise last_runtime_err or RuntimeError(f"Gemini API failed after {max_attempts} attempts for `{model}`")
 
     try:
         text = data["candidates"][0]["content"]["parts"][0]["text"]

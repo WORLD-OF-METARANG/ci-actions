@@ -25,13 +25,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Detect Repository Technology Stack & Docs-Only PR Scope
+      - name: Detect Repository Technology Stack & Docs-Only PR/Push Scope
         id: scan
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
           echo "has_node=$( [ -f package.json ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
           echo "has_go=$( [ -f go.mod ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
@@ -49,13 +51,32 @@ jobs:
               r"^(?:README\.md|README\.[A-Za-z0-9_-]+\.md|profile/README\.md|profile/README\.[A-Za-z0-9_-]+\.md|"
               r"docs/(?:i18n/)?README\.[A-Za-z0-9_-]+\.md)$"
           )
+          zero_sha = "0" * 40
+          event_name = os.environ.get("EVENT_NAME", "")
+          base_sha = ""
+          head_sha = ""
+          if event_name == "pull_request":
+              base_sha = os.environ.get("BASE_SHA", "")
+              head_sha = os.environ.get("HEAD_SHA", "")
+          elif event_name == "push":
+              base_sha = os.environ.get("PUSH_BEFORE_SHA", "")
+              head_sha = os.environ.get("PUSH_SHA", "")
+              if not base_sha or base_sha == zero_sha:
+                  try:
+                      base_sha = subprocess.check_output(
+                          ["git", "rev-parse", "--verify", "HEAD~1"],
+                          text=True,
+                          stderr=subprocess.DEVNULL,
+                      ).strip()
+                  except Exception:
+                      base_sha = ""
           is_docs_only = False
           touches_readme = False
-          if os.environ.get("EVENT_NAME") == "pull_request" and os.environ.get("BASE_SHA") and os.environ.get("HEAD_SHA"):
+          if base_sha and head_sha:
               try:
                   files = [
                       p.strip().replace("\\", "/") for p in subprocess.check_output(
-                          ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
+                          ["git", "diff", "--name-only", base_sha, head_sha],
                           text=True,
                       ).splitlines() if p.strip()
                   ]
@@ -70,12 +91,12 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"is_docs_only={'true' if is_docs_only else 'false'}\n")
               fh.write(f"touches_readme={'true' if touches_readme else 'false'}\n")
-          print(f"is_docs_only={is_docs_only} touches_readme={touches_readme}")
+          print(f"auto-ci event={event_name} is_docs_only={is_docs_only} touches_readme={touches_readme}")
           PY
 
   ci-docs-7lang-parity:
     needs: detect-stack
-    if: github.event_name == 'pull_request' && (needs.detect-stack.outputs.is_docs_only == 'true' || needs.detect-stack.outputs.touches_readme == 'true')
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.detect-stack.outputs.is_docs_only == 'true' || needs.detect-stack.outputs.touches_readme == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,12 +111,15 @@ jobs:
       - name: Enforce 7-Language README Parity, Schema.org Microdata & Stale-PR Anti-Regression Guard
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_BRANCH: ${{ github.base_ref }}
-          BASE_REF: origin/${{ github.base_ref }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_BRANCH: ${{ github.base_ref || github.ref_name }}
         run: |
-          git fetch origin "$BASE_BRANCH" --depth=1 || true
+          if [ -n "$BASE_BRANCH" ]; then
+            git fetch origin "$BASE_BRANCH" --depth=1 || true
+          fi
+          BASE_REF="origin/${BASE_BRANCH:-main}"
           VALIDATOR="_ci_actions/scripts/validate_docs_7lang_parity.py"
           if [ -f "scripts/validate_docs_7lang_parity.py" ]; then
             VALIDATOR="scripts/validate_docs_7lang_parity.py"

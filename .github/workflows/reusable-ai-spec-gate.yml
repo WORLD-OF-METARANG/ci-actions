@@ -147,13 +147,15 @@ jobs:
             --- PR DIFF ---
             ${diffSummary}`;
 
-            const candidateModels = [...new Set(["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"])];
+            const candidateModels = [...new Set(["gemini-3.8-flash", "gemini-3.5-flash-lite"])];
             const transientStatuses = new Set([429, 500, 502, 503, 504]);
+            const backoffDelaysMs = [5000, 15000, 30000];
+            const maxAttempts = backoffDelaysMs.length;
             let resp = null;
             let usedModel = candidateModels[0];
             let lastErr = "";
             for (const model of candidateModels) {
-              for (let attempt = 1; attempt <= 2; attempt++) {
+              for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 usedModel = model;
                 try {
                   resp = await fetch(
@@ -161,6 +163,7 @@ jobs:
                     {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
+                      signal: AbortSignal.timeout(60000),
                       body: JSON.stringify({
                         contents: [{ parts: [{ text: prompt }] }],
                         generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
@@ -173,12 +176,15 @@ jobs:
                     core.warning(`Gemini non-retryable error ${lastErr}`);
                     break;
                   }
-                  core.warning(`Gemini transient error attempt ${attempt}/2 ${lastErr}`);
+                  const delayMs = backoffDelaysMs[attempt - 1];
+                  core.warning(`Gemini transient error attempt ${attempt}/${maxAttempts} ${lastErr} — retrying after ${delayMs}ms`);
+                  await new Promise(r => setTimeout(r, delayMs));
                 } catch (e) {
                   lastErr = `(${model} network): ${e.message}`;
-                  core.warning(`Gemini network error attempt ${attempt}/2 ${lastErr}`);
+                  const delayMs = backoffDelaysMs[attempt - 1];
+                  core.warning(`Gemini network error attempt ${attempt}/${maxAttempts} ${lastErr} — retrying after ${delayMs}ms`);
+                  await new Promise(r => setTimeout(r, delayMs));
                 }
-                await new Promise(r => setTimeout(r, attempt * 4000));
               }
               if (resp && resp.ok) break;
             }
@@ -192,11 +198,13 @@ jobs:
             const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
             const review = JSON.parse(rawJson);
 
+            const headSha = String(pr.head?.sha || context.sha || "");
             const badge = review.passed_mandatory_gate ? "✅ PASS" : (hasOverride ? "⚠️ ARCHITECT OVERRIDE" : "⛔ BLOCKED (HARD GATE)");
             const reportMd = [
               `<!-- METARANG-AI-REVIEW ${JSON.stringify({
                 task_uid: process.env.TASK_UID,
                 citizen_id: process.env.CITIZEN_ID,
+                head_sha: headSha,
                 passed: Boolean(review.passed_mandatory_gate),
                 quality_score_0_100: review.quality_score_0_100,
                 kpi_docs_0_100: review.kpi_docs_0_100,
@@ -218,14 +226,18 @@ jobs:
                 : "**تمامی الزامات اصلی تسک پوشش داده شده‌اند.**"
             ].join("\n");
 
+            // GOV-PR-TIMELINE-02: Append-only chronological PR comments (0 PATCH edits; idempotent strictly on same head_sha)
             const { data: existingComments } = await github.rest.issues.listComments({
               owner: context.repo.owner, repo: context.repo.repo, issue_number: pr.number, per_page: 100
             });
-            const prevAi = existingComments.find(c => (c.body || "").includes("<!-- METARANG-AI-REVIEW"));
-            if (prevAi) {
-              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: prevAi.id, body: reportMd });
-            } else {
+            const sameShaMarker = headSha ? `"head_sha":"${headSha}"` : "";
+            const alreadyPostedForSha = sameShaMarker && existingComments.some(
+              c => (c.body || "").includes("<!-- METARANG-AI-REVIEW") && (c.body || "").includes(sameShaMarker)
+            );
+            if (!alreadyPostedForSha) {
               await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: pr.number, body: reportMd });
+            } else {
+              core.info(`Gemini AI Spec Gate review already recorded for commit ${headSha}; skipping duplicate comment.`);
             }
 
             if (!review.passed_mandatory_gate && !hasOverride) {

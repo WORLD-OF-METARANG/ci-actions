@@ -42,21 +42,29 @@ jobs:
       - name: Guard Against Doc-Sync Infinite Loops
         id: loop_guard
         shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
         run: |
-          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          if [ -n "$EVENT_BEFORE" ] && [ "$EVENT_BEFORE" != "$ZERO_SHA" ] && git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
+            CHANGED=$(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" 2>/dev/null || true)
+          else
+            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+          fi
           if [ -z "$CHANGED" ]; then
             echo "should_sync=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          HAS_NON_README=false
+          HAS_NON_DOC=false
           while IFS= read -r f; do
             case "$f" in
-              README.md|profile/README.md|docs/i18n/*) ;;
+              README.md|README.*.md|profile/README.md|profile/README.*.md|GEMINI.md|AGENTS.md|docs/*.md|docs/*/*.md|docs/*/*/*.md|docs/*/*/*/*.md) ;;
               "") ;;
-              *) HAS_NON_README=true ;;
+              *) HAS_NON_DOC=true ;;
             esac
           done <<< "$CHANGED"
-          echo "should_sync=$HAS_NON_README" >> "$GITHUB_OUTPUT"
+          echo "should_sync=$HAS_NON_DOC" >> "$GITHUB_OUTPUT"
 
       - name: Synthesize Bounded Auto-Sections & Monotonic METARANG-DOC-REV
         if: steps.loop_guard.outputs.should_sync == 'true'
@@ -69,10 +77,20 @@ jobs:
             SYNC_SCRIPT="scripts/post_merge_doc_sync.py"
           fi
           python3 "$SYNC_SCRIPT" --repo-root . --commit-sha "$GITHUB_SHA" --manifest-out /tmp/doc-sync-manifest.json
-          if [ -n "$(git status --porcelain README.md profile/README.md docs/i18n 2>/dev/null || true)" ]; then
+          STAGE_PATHS=()
+          for candidate in README.md profile/README.md docs/i18n; do
+            if [ -e "$candidate" ]; then
+              STAGE_PATHS+=("$candidate")
+            fi
+          done
+          if [ "${#STAGE_PATHS[@]}" -eq 0 ]; then
+            echo "No managed README paths present in repository."
+            exit 0
+          fi
+          git add -- "${STAGE_PATHS[@]}"
+          if ! git diff --cached --quiet -- "${STAGE_PATHS[@]}"; then
             git config user.name "metarang-governance[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add README.md profile/README.md docs/i18n 2>/dev/null || true
             git commit -s -m "docs(auto-sync): refresh bounded README sections & METARANG-DOC-REV [skip-doc-sync] [skip ci]"
             git push origin "HEAD:$TARGET_BRANCH"
           else
