@@ -119,6 +119,43 @@ jobs:
               pull_number: pr.number,
               per_page: 100
             });
+            if (
+              files.length === 1 &&
+              files[0].filename === ".github/workflows/metarang-core.yml" &&
+              files[0].status !== "removed"
+            ) {
+              try {
+                const crypto = require("crypto");
+                const { data: headFile } = await github.rest.repos.getContent({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  path: ".github/workflows/metarang-core.yml",
+                  ref: pr.head.sha,
+                });
+                const canonResp = await fetch(
+                  "https://raw.githubusercontent.com/WORLD-OF-METARANG/ci-actions/v2/.github/workflows/metarang-core.yml",
+                  { headers: { "User-Agent": "WORLD-OF-METARANG-AI-Spec-Gate" } }
+                );
+                if (headFile && "content" in headFile && headFile.content && canonResp.ok) {
+                  const headBytes = Buffer.from(headFile.content, "base64");
+                  const canonBytes = Buffer.from(await canonResp.arrayBuffer());
+                  const headSha256 = crypto.createHash("sha256").update(headBytes).digest("hex");
+                  const canonSha256 = crypto.createHash("sha256").update(canonBytes).digest("hex");
+                  if (headSha256 === canonSha256) {
+                    core.info(
+                      `Exact-hash canonical metarang-core.yml caller sync verified (SHA-256 ${headSha256}); passing AI Spec Gate deterministically.`
+                    );
+                    await core.summary
+                      .addHeading("🤖 Gemini AI Spec Gate — Exact-Hash Canonical Caller Sync (PASS)", 3)
+                      .addRaw(`Verified byte-for-byte SHA-256 match (\`${headSha256}\`) against \`WORLD-OF-METARANG/ci-actions@v2/.github/workflows/metarang-core.yml\`.`)
+                      .write();
+                    return;
+                  }
+                }
+              } catch (canonErr) {
+                core.warning(`Canonical caller hash pre-check fell back to Gemini review: ${canonErr.message}`);
+              }
+            }
             let diffSummary = files.map(f =>
               `FILE: ${f.filename} (${f.status}, +${f.additions}/-${f.deletions})\n${(f.patch || "").slice(0, 2500)}`
             ).join("\n---\n").slice(0, 35000);
