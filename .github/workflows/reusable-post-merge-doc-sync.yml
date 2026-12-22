@@ -31,9 +31,22 @@ jobs:
     if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-doc-sync]')
     runs-on: ubuntu-latest
     steps:
+      - name: Check Governance App Credentials Availability
+        id: check_app_secrets
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.GOVERNANCE_APP_ID }}
+          APP_KEY: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "has_app_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_app_creds=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Mint Short-Lived Governance App Token (Optional)
         id: app_token
-        if: secrets.GOVERNANCE_APP_ID != '' && secrets.GOVERNANCE_APP_PRIVATE_KEY != ''
+        if: steps.check_app_secrets.outputs.has_app_creds == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.GOVERNANCE_APP_ID }}
