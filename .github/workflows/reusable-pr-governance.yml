@@ -190,7 +190,12 @@ jobs:
             }
 
             if (errors.length > 0) {
+              const crypto = require("crypto");
+              const headSha = String(pr.head?.sha || "unknown");
+              const errHash = crypto.createHash("sha256").update(errors.join("\n")).digest("hex").slice(0, 16);
+              const digestMarker = `<!-- METARANG-GOV-FAIL-DIGEST:${headSha}:${errHash} -->`;
               const msg = [
+                digestMarker,
                 "### ⛔ توقف مرج توسط گیت حاکمیتی WORLD-OF-METARANG (Governance Hard Gate)",
                 "",
                 ...errors.map(e => `- ${e}`),
@@ -202,14 +207,26 @@ jobs:
                 core.error(err);
               }
               try {
-                await github.rest.issues.createComment({
+                const existingComments = await github.paginate(github.rest.issues.listComments, {
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   issue_number: pr.number,
-                  body: msg
+                  per_page: 100
                 });
+                const alreadyPosted = existingComments.some(c => String(c.body || "").includes(digestMarker));
+                if (alreadyPosted) {
+                  core.info(`Duplicate governance failure comment suppressed for ${digestMarker} (append-only, 0 PATCH edits).`);
+                } else {
+                  await github.rest.issues.createComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: pr.number,
+                    body: msg
+                  });
+                }
               } catch (commentErr) {
                 core.warning(`Fork PR read-only token detected (HTTP ${commentErr.status || "403"}): Governance report published to Job Summary & Annotations.`);
               }
               core.setFailed(`PR Governance Hard Gate failed: ${errors.join(" | ")}`);
             }
+

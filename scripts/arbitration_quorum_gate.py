@@ -40,6 +40,17 @@ if _SIBLING_CONSUMER_ARBITER_PATH.is_file():
 else:  # pragma: no cover
     evaluate_consumer_arbiters = None  # type: ignore[assignment]
 
+# Load sibling auth_contract_gate (CI-05) safely even when invoked via runpy.run_path
+_SIBLING_AUTH_GATE_PATH = pathlib.Path(__file__).resolve().parent / "auth_contract_gate.py"
+if _SIBLING_AUTH_GATE_PATH.is_file():
+    _auth_spec = importlib.util.spec_from_file_location("auth_contract_gate", _SIBLING_AUTH_GATE_PATH)
+    _auth_mod = importlib.util.module_from_spec(_auth_spec)  # type: ignore[arg-type]
+    assert _auth_spec and _auth_spec.loader
+    _auth_spec.loader.exec_module(_auth_mod)
+    scan_auth_contract_pr_files = _auth_mod.scan_pr_files
+else:  # pragma: no cover
+    scan_auth_contract_pr_files = None  # type: ignore[assignment]
+
 ARBITER_IDS = (
     "arbiter:task-hub",
     "arbiter:ci-actions",
@@ -90,6 +101,60 @@ RUNTIME_CODE_RE = re.compile(
 BUGFIX_BRANCH_RE = re.compile(r"^(?:fix|bugfix|hotfix)/", re.IGNORECASE)
 BUGFIX_TITLE_RE = re.compile(r"^fix(?:\([^)]*\))?!?:", re.IGNORECASE)
 STAGING_PROMOTE_RE = re.compile(r"^promote\s+staging\s+to\s+main\b", re.IGNORECASE)
+PROMOTE_HEAD_BRANCH_RE = re.compile(r"^promote/[A-Za-z0-9._-]+$", re.IGNORECASE)
+STAGE_K6_EVIDENCE_RE = re.compile(r"<!--\s*METARANG-STAGE-K6-EVIDENCE\s+(\{.*?\})\s*-->", re.DOTALL)
+
+
+def _is_official_stage_promotion_pr(
+    base_ref: str = "",
+    head_ref: str = "",
+    labels: set[str] | None = None,
+    stage_branch: str = "staging",
+) -> bool:
+    """Return True for official Dokploy stage-to-main promotions (`staging -> main` or `promote/<TASK-UID> -> main`)."""
+    base = str(base_ref or "").strip().lower()
+    head = str(head_ref or "").strip()
+    head_lower = head.lower()
+    stage = str(stage_branch or "staging").strip().lower() or "staging"
+    lbls = {str(x).strip().lower() for x in (labels or set()) if x}
+    if base != "main":
+        return False
+    return (
+        head_lower == stage
+        or bool(PROMOTE_HEAD_BRANCH_RE.match(head))
+        or "promotion:staging-to-main" in lbls
+    )
+
+
+def _extract_stage_k6_evidence(pr_body: str, pr_comments: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """Extract the latest valid JSON payload from `<!-- METARANG-STAGE-K6-EVIDENCE {...} -->`."""
+    candidates: list[str] = []
+    if pr_body:
+        candidates.append(pr_body)
+    for c in pr_comments or []:
+        if isinstance(c, dict):
+            candidates.append(str(c.get("body") or ""))
+        elif isinstance(c, str):
+            candidates.append(c)
+
+    latest: dict[str, Any] | None = None
+    for text in candidates:
+        for m in STAGE_K6_EVIDENCE_RE.finditer(text):
+            try:
+                parsed = json.loads(m.group(1))
+                if isinstance(parsed, dict):
+                    latest = parsed
+            except json.JSONDecodeError:
+                continue
+    return latest
+
+
+def _shas_match(actual_sha: str, expected_sha: str) -> bool:
+    a = str(actual_sha or "").strip().lower()
+    b = str(expected_sha or "").strip().lower()
+    if not a or not b or len(min(a, b, key=len)) < 7:
+        return False
+    return a == b or a.startswith(b) or b.startswith(a)
 
 
 def _extract_added_lines(patch: str) -> list[str]:
@@ -190,7 +255,12 @@ def _pr_priority_key(pr_meta: dict[str, Any]) -> tuple[int, int, int]:
     return (tier, -sev, pr_num)
 
 
-def _is_superseded_overlap(my_meta: dict[str, Any], other_meta: dict[str, Any], shared_files: list[str]) -> str | None:
+def _is_superseded_overlap(
+    my_meta: dict[str, Any],
+    other_meta: dict[str, Any],
+    shared_files: list[str],
+    stage_branch: str = "staging",
+) -> str | None:
     """Return superseding classification if `other_meta` is superseded by `my_meta` (so `other` shouldn't block `my`)."""
     my_num = int(my_meta.get("pr_number") or 0)
     other_num = int(other_meta.get("pr_number") or 0)
@@ -200,12 +270,29 @@ def _is_superseded_overlap(my_meta: dict[str, Any], other_meta: dict[str, Any], 
     my_is_bot = bool(my_meta.get("is_bot"))
     other_is_bot = bool(other_meta.get("is_bot"))
 
+    # TH-04 Promotion Protection (GOV-STAGE-11):
+    # Official stage promotion PRs (`staging -> main` and `promote/<TASK-UID> -> main`)
+    # MUST NEVER be classified as stale/superseded for auto-close; they queue cleanly instead.
+    other_labels_raw = other_meta.get("labels") or []
+    other_labels = {
+        str(lbl.get("name") if isinstance(lbl, dict) else lbl or "").strip().lower()
+        for lbl in other_labels_raw
+        if lbl
+    }
+    if _is_official_stage_promotion_pr(
+        base_ref=str(other_meta.get("base_ref") or other_meta.get("baseRef") or ""),
+        head_ref=str(other_meta.get("head_ref") or other_meta.get("headRef") or ""),
+        labels=other_labels,
+        stage_branch=stage_branch,
+    ):
+        return None
+
     # 1. Exact duplicate Task-UID: newer human PR supersedes older duplicate PR
     if my_uid and other_uid and my_uid == other_uid and not my_uid.startswith("MR-MAINT-DEPS-"):
         if (not my_is_bot and other_is_bot) or (my_num > other_num):
             return "SUPERSEDED_SAME_TASK_UID"
 
-    # 2. Stale bot or `Promote staging to main` PR overlapping `.github/workflows/metarang-core.yml` vs linked MR-FIX governance PR
+    # 2. Stale bot or untyped legacy `Promote staging to main` PR overlapping `.github/workflows/metarang-core.yml` vs linked MR-FIX governance PR
     if ".github/workflows/metarang-core.yml" in shared_files and my_uid.startswith("MR-FIX-") and not my_is_bot:
         if STAGING_PROMOTE_RE.search(other_title) or (other_is_bot and other_num < my_num):
             return "SUPERSEDED_STALE_WORKFLOW_PR"
@@ -216,6 +303,7 @@ def _is_superseded_overlap(my_meta: dict[str, Any], other_meta: dict[str, Any], 
 def resolve_th04_priority_lease(
     my_pr: dict[str, Any],
     concurrent_overlaps: list[dict[str, Any]],
+    stage_branch: str = "staging",
 ) -> dict[str, Any]:
     """Resolve concurrent file overlaps deterministically: single LEASE-HOLDER vs TH-04-QUEUED followers."""
     active_blockers: list[dict[str, Any]] = []
@@ -234,13 +322,14 @@ def resolve_th04_priority_lease(
             "body": ov.get("body") or ov.get("pr_body") or "",
             "author": ov.get("author") or "",
             "head_ref": ov.get("head_ref") or ov.get("headRef") or "",
+            "base_ref": ov.get("base_ref") or ov.get("baseRef") or "",
             "labels": ov.get("labels") or [],
             "is_bot": bool(ov.get("is_bot") or ov.get("isBot") or str(ov.get("author") or "").lower().endswith("[bot]")),
             "is_dependabot": bool(ov.get("is_dependabot") or ov.get("isDependabot")),
             "task_uid": ov.get("task_uid") or _extract_task_uid(str(ov.get("title") or ""), str(ov.get("body") or "")),
         }
 
-        superseded_reason = _is_superseded_overlap(my_pr, other_meta, shared)
+        superseded_reason = _is_superseded_overlap(my_pr, other_meta, shared, stage_branch=stage_branch)
         if superseded_reason:
             superseded_prs.append({
                 "pr_number": other_num,
@@ -250,7 +339,7 @@ def resolve_th04_priority_lease(
             continue
 
         # Check if THIS PR is superseded by the other PR
-        reverse_superseded = _is_superseded_overlap(other_meta, my_pr, shared)
+        reverse_superseded = _is_superseded_overlap(other_meta, my_pr, shared, stage_branch=stage_branch)
         if reverse_superseded:
             active_blockers.append({
                 "pr_number": other_num,
@@ -306,6 +395,12 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
     pr_body = str(context.get("pr_body") or "")
     pr_author = str(context.get("pr_author") or context.get("author") or "")
     pr_head_ref = str(context.get("pr_head_ref") or context.get("head_ref") or "").strip()
+    pr_base_ref = str(context.get("pr_base_ref") or context.get("base_ref") or "").strip()
+    pr_head_sha = str(context.get("pr_head_sha") or context.get("head_sha") or "").strip()
+    dokploy_stage_enabled = bool(context.get("dokploy_stage_enabled", False))
+    stage_branch = str(context.get("stage_branch") or "staging").strip() or "staging"
+    stage_head_sha = str(context.get("stage_head_sha") or "").strip()
+    pr_comments: list[dict[str, Any]] = list(context.get("pr_comments") or [])
     pr_labels_raw = context.get("pr_labels") or context.get("labels") or []
     pr_labels = {
         str(lbl.get("name") if isinstance(lbl, dict) else lbl or "").strip().lower()
@@ -319,6 +414,29 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
     base_doc_revs: dict[str, str] = dict(context.get("base_doc_revs") or {})
     head_doc_revs: dict[str, str] = dict(context.get("head_doc_revs") or {})
 
+    is_official_promotion = _is_official_stage_promotion_pr(
+        base_ref=pr_base_ref,
+        head_ref=pr_head_ref,
+        labels=pr_labels,
+        stage_branch=stage_branch,
+    )
+    is_bugfix_pr = (
+        "bug" in pr_labels
+        or bool(BUGFIX_BRANCH_RE.search(pr_head_ref))
+        or bool(BUGFIX_TITLE_RE.search(pr_title.strip()))
+    )
+    modified_runtime_files = [
+        str(f.get("filename") or "")
+        for f in files
+        if str(f.get("status") or "") != "removed"
+        and RUNTIME_CODE_RE.search(str(f.get("filename") or ""))
+        and not TEST_FILE_RE.search(str(f.get("filename") or ""))
+    ]
+    modified_runtime_outside_docs_ci = [
+        fn for fn in modified_runtime_files
+        if not fn.startswith((".github/", "docs/")) and not fn.lower().endswith(".md")
+    ]
+
     resolved_task_uid = _extract_task_uid(pr_title, pr_body)
     auto_bound_maint_uid = ""
     if not resolved_task_uid and is_dependabot:
@@ -327,7 +445,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
 
     votes: list[dict[str, Any]] = []
 
-    # 1. arbiter:task-hub (with TH-01 Dependabot auto-bind & TH-04 Priority-Lease)
+    # 1. arbiter:task-hub (with TH-01 Dependabot auto-bind, TH-04 Priority-Lease & TH-05 Stage-First Routing)
     th_findings: list[str] = []
     th_rule_codes: list[str] = []
     if not is_bot and not is_dependabot:
@@ -346,6 +464,22 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             th_rule_codes.append("TH-03")
             th_findings.append("Missing linked Hub/sub-issue reference (`Refs` or `Closes WORLD-OF-METARANG/task-hub#<N>`).")
 
+        # TH-05 (GOV-STAGE-11): Stage-First runtime bugfix routing on Dokploy stage-enabled repos
+        if (
+            dokploy_stage_enabled
+            and is_bugfix_pr
+            and pr_base_ref.lower() == "main"
+            and modified_runtime_outside_docs_ci
+            and "hotfix:emergency-main" not in pr_labels
+            and not is_official_promotion
+        ):
+            th_rule_codes.append("TH-05")
+            th_findings.append(
+                f"TH-05 (GOV-STAGE-11): Runtime bugfix PR on Dokploy stage-enabled repo `{repo}` "
+                f"targeted `main` directly ({', '.join(modified_runtime_outside_docs_ci[:4])}). "
+                f"Retarget base branch to `{stage_branch}` first or apply `hotfix:emergency-main`."
+            )
+
     th04_lease = resolve_th04_priority_lease(
         {
             "pr_number": pr_number,
@@ -353,12 +487,14 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             "body": pr_body,
             "author": pr_author,
             "head_ref": pr_head_ref,
+            "base_ref": pr_base_ref,
             "labels": list(pr_labels),
             "is_bot": is_bot,
             "is_dependabot": is_dependabot,
             "task_uid": resolved_task_uid,
         },
         concurrent_overlaps,
+        stage_branch=stage_branch,
     )
     if th04_lease["status"] == "QUEUED_BEHIND_LEASE_HOLDER":
         winner_num = th04_lease["lease_holder_pr"]
@@ -375,17 +511,17 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         followers = ", ".join(f"#{f['pr_number']}" for f in th04_lease["queued_followers"])
         th_pass_notes.append(f"TH-04: PASS [Active Merge Lease Holder] (queued followers: {followers}).")
     elif not th_pass_notes:
-        th_pass_notes.append("Task-UID, issue linkage, and concurrent-PR isolation verified.")
+        th_pass_notes.append("Task-UID, issue linkage, stage-first routing, and concurrent-PR isolation verified.")
 
     votes.append({
         "arbiter": "arbiter:task-hub",
-        "domain": "Task-UID Scope, Linkage & Concurrent Overlap",
+        "domain": "Task-UID Scope, Linkage, Stage Routing & Concurrent Overlap",
         "vote": "VETO" if th_findings else "APPROVE",
         "rule_codes": sorted(set(th_rule_codes)) if th_findings else (["TH-04-LEASE"] if th04_lease["status"] == "LEASE_HOLDER" else ["TH-PASS"]),
         "reasons": th_findings or th_pass_notes,
     })
 
-    # 2. arbiter:ci-actions
+    # 2. arbiter:ci-actions (includes CI-05 Pre-Merge Auth & Session Contract Gate)
     ci_findings: list[str] = []
     ci_rule_codes: list[str] = []
     for f in files:
@@ -411,12 +547,21 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
                         ci_rule_codes.append("CI-04")
                         ci_findings.append(f"`{fname}` introduces forbidden Zero-Override bypass pattern (`{pat.pattern}`).")
                         break
+
+    if scan_auth_contract_pr_files is not None:
+        auth_violations = scan_auth_contract_pr_files(files)
+        for av in auth_violations:
+            ci_rule_codes.append("CI-05")
+            ci_findings.append(
+                f"CI-05 ({av['rule_id']}): `{av['file']}:{av['line']}` — {av['message']}"
+            )
+
     votes.append({
         "arbiter": "arbiter:ci-actions",
-        "domain": "Workflow Integrity, SHA Pinning & Zero-Override",
+        "domain": "Workflow Integrity, SHA Pinning, Zero-Override & Auth Contracts (CI-05)",
         "vote": "VETO" if ci_findings else "APPROVE",
         "rule_codes": sorted(set(ci_rule_codes)) if ci_findings else ["CI-PASS"],
-        "reasons": ci_findings or ["Workflow integrity, SHA pinning, and Zero-Override non-bypass verified."],
+        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, and CI-05 auth contracts verified."],
     })
 
     # Pre-compute touched test files for both CG-ALGO-01 and AUD-04
@@ -525,7 +670,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "reasons": topo_findings or topo_advisories or ["Cross-repo contract parity and blast-radius boundaries intact."],
     })
 
-    # 4. arbiter:audit-engine
+    # 4. arbiter:audit-engine (includes AUD-04 regression tests & AUD-05 Stage k6 promotion evidence)
     audit_findings: list[str] = []
     audit_rule_codes: list[str] = []
     removed_tests = [
@@ -554,18 +699,6 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             audit_rule_codes.append("AUD-03")
             audit_findings.append(f"Committed compiled artifact detected: `{fname}`.")
 
-    is_bugfix_pr = (
-        "bug" in pr_labels
-        or bool(BUGFIX_BRANCH_RE.search(pr_head_ref))
-        or bool(BUGFIX_TITLE_RE.search(pr_title.strip()))
-    )
-    modified_runtime_files = [
-        str(f.get("filename") or "")
-        for f in files
-        if str(f.get("status") or "") != "removed"
-        and RUNTIME_CODE_RE.search(str(f.get("filename") or ""))
-        and not TEST_FILE_RE.search(str(f.get("filename") or ""))
-    ]
     if not is_bot and is_bugfix_pr and modified_runtime_files and not touched_test_files:
         audit_rule_codes.append("AUD-04")
         audit_findings.append(
@@ -574,12 +707,44 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             "(`*test*`, `*spec*`, `tests/**`, `__tests__/**`). Add a regression test before merge."
         )
 
+    # AUD-05 (GOV-STAGE-11): Stage-verified promotion evidence on official stage-to-main PRs
+    if is_official_promotion and dokploy_stage_enabled:
+        k6_evidence = _extract_stage_k6_evidence(pr_body, pr_comments)
+        if "stage_ci_verified" in context:
+            stage_ci_ok = bool(context.get("stage_ci_verified"))
+        else:
+            stage_ci_ok = bool(isinstance(k6_evidence, dict) and k6_evidence.get("stage_ci_passed") is True)
+
+        aud05_reasons: list[str] = []
+        if not stage_ci_ok:
+            aud05_reasons.append(f"Stage CI on `{stage_branch}` is not verified green")
+        if not isinstance(k6_evidence, dict):
+            aud05_reasons.append("missing `<!-- METARANG-STAGE-K6-EVIDENCE {...} -->` payload")
+        else:
+            if k6_evidence.get("thresholds_passed") is not True:
+                aud05_reasons.append("`thresholds_passed` is not `true`")
+            if k6_evidence.get("unexpected_403") != 0:
+                aud05_reasons.append(f"`unexpected_403` must be `0` (got `{k6_evidence.get('unexpected_403')}`)")
+            if k6_evidence.get("unexpected_5xx") != 0:
+                aud05_reasons.append(f"`unexpected_5xx` must be `0` (got `{k6_evidence.get('unexpected_5xx')}`)")
+            expected_sha = stage_head_sha or pr_head_sha
+            ev_sha = str(k6_evidence.get("staging_sha") or k6_evidence.get("head_sha") or k6_evidence.get("sha") or "")
+            if expected_sha and not _shas_match(ev_sha, expected_sha):
+                aud05_reasons.append(
+                    f"evidence SHA `{ev_sha or 'MISSING'}` does not match staging SHA `{expected_sha[:12]}`"
+                )
+        if aud05_reasons:
+            audit_rule_codes.append("AUD-05")
+            audit_findings.append(
+                f"AUD-05 (GOV-STAGE-11): Official stage-to-main promotion blocked — {'; '.join(aud05_reasons)}."
+            )
+
     votes.append({
         "arbiter": "arbiter:audit-engine",
-        "domain": "10-Layer Stability Regression & Test Guard",
+        "domain": "10-Layer Stability Regression, Test Guard & Stage k6 Evidence (AUD-05)",
         "vote": "VETO" if audit_findings else "APPROVE",
         "rule_codes": sorted(set(audit_rule_codes)) if audit_findings else ["AUD-PASS"],
-        "reasons": audit_findings or ["Zero stability regression, test deletion, or binary artifact risk detected."],
+        "reasons": audit_findings or ["Zero stability regression, test deletion, binary artifact, or Stage k6 risk detected."],
     })
 
     # 5. arbiter:executive-specs-docs

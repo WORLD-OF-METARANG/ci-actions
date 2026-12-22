@@ -19,6 +19,10 @@ permissions:
   issues: write
   security-events: write
 
+concurrency:
+  group: metarang-core-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   governance:
     if: github.event_name == 'pull_request'
@@ -31,6 +35,10 @@ jobs:
   domain-pr-gates:
     if: github.event_name == 'pull_request'
     uses: WORLD-OF-METARANG/ci-actions/.github/workflows/reusable-domain-pr-gates.yml@v2
+
+  arbitration-gate:
+    if: github.event_name == 'pull_request'
+    uses: WORLD-OF-METARANG/ci-actions/.github/workflows/reusable-arbitration-gate.yml@v2
 
   ai-spec-gate:
     if: github.event_name == 'pull_request'
@@ -58,3 +66,4 @@ jobs:
   issue-guard:
     if: github.event_name == 'issues'
     uses: WORLD-OF-METARANG/ci-actions/.github/workflows/reusable-issue-guard.yml@v2
+
