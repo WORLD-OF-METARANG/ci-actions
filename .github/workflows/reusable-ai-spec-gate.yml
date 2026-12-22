@@ -124,7 +124,9 @@ jobs:
             ).join("\n---\n").slice(0, 35000);
 
             const prompt = `You are the Principal Automated Reviewer for WORLD-OF-METARANG (MetaRang Open-Source Metaverse).
+            Target Repository for this PR: WORLD-OF-METARANG/${context.repo.repo}
             Evaluate this Pull Request strictly against the linked Issue requirements (especially MANDATORY fields and Acceptance Criteria).
+            IMPORTANT MULTI-REPO RULE: If the linked Issue is a MULTI_REPO / cross-repo task (e.g., fanout_mode: MULTI_REPO or listing deliverables across multiple repositories), evaluate THIS Pull Request strictly against the acceptance criteria scoped to WORLD-OF-METARANG/${context.repo.repo} and this PR's declared scope. NEVER fail this PR for deliverables belonging to OTHER repositories in the parent umbrella issue.
 
             Return ONLY valid JSON with this exact schema:
             {
