@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 
 DOCS_ONLY_RE = re.compile(
-    r"^(?:README\.md|profile/README\.md|GEMINI\.md|AGENTS\.md|"
-    r"docs/i18n/README\.[a-z]{2,5}\.md|docs/tasks/[A-Za-z0-9._-]+/README\.md)$"
+    r"^(?:README\.md|README\.[A-Za-z0-9_-]+\.md|profile/README\.md|profile/README\.[A-Za-z0-9_-]+\.md|"
+    r"GEMINI\.md|AGENTS\.md|docs/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.md)$"
 )
 
 DOC_REV_RE = re.compile(
@@ -39,7 +39,12 @@ REQUIRED_LANG_TOKENS = ("English", "فارسی", "العربية", "Русски
 
 def is_docs_only_paths(paths: list[str]) -> bool:
     clean = [p.strip().replace("\\", "/") for p in paths if p and p.strip()]
-    return bool(clean) and all(DOCS_ONLY_RE.match(p) is not None for p in clean)
+    if not clean:
+        return False
+    return all(
+        ".." not in p.split("/") and DOCS_ONLY_RE.match(p) is not None
+        for p in clean
+    )
 
 
 def extract_doc_rev(text: str) -> tuple[str, str] | None:
@@ -193,7 +198,14 @@ def validate_repository_changes(
             errors.extend(validate_readme_header(text, rel))
 
     # 3. RTL check on Persian & Arabic localized READMEs
-    for rtl_rel in ("docs/i18n/README.fa.md", "docs/i18n/README.ar.md"):
+    for rtl_rel in (
+        "docs/i18n/README.fa.md",
+        "docs/i18n/README.ar.md",
+        "docs/README.fa.md",
+        "docs/README.ar.md",
+        "README.fa.md",
+        "README.ar.md",
+    ):
         if rtl_rel in clean_files or (docs_only and (repo_root / rtl_rel).exists()):
             fp = repo_root / rtl_rel
             if fp.exists():

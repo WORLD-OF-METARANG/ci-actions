@@ -63,20 +63,23 @@ jobs:
           python3 - <<'PY'
           import os, re, subprocess
           docs_re = re.compile(
-              r"^(?:README\.md|profile/README\.md|GEMINI\.md|AGENTS\.md|"
-              r"docs/i18n/README\.[a-z]{2,5}\.md|docs/tasks/[A-Za-z0-9._-]+/README\.md)$"
+              r"^(?:README\.md|README\.[A-Za-z0-9_-]+\.md|profile/README\.md|profile/README\.[A-Za-z0-9_-]+\.md|"
+              r"GEMINI\.md|AGENTS\.md|docs/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.md)$"
           )
           is_docs_only = False
           if os.environ.get("EVENT_NAME") == "pull_request" and os.environ.get("BASE_SHA") and os.environ.get("HEAD_SHA"):
               try:
                   files = [
-                      p.strip() for p in subprocess.check_output(
+                      p.strip().replace("\\", "/") for p in subprocess.check_output(
                           ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
                           text=True,
                       ).splitlines() if p.strip()
                   ]
                   if files:
-                      is_docs_only = all(docs_re.match(p) is not None for p in files)
+                      is_docs_only = all(
+                          ".." not in p.split("/") and docs_re.match(p) is not None
+                          for p in files
+                      )
               except Exception:
                   is_docs_only = False
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:

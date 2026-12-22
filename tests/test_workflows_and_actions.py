@@ -199,9 +199,24 @@ def test_docs_only_filter_and_7lang_parity_validator():
 
     assert is_docs_only_paths(["README.md", "GEMINI.md", "AGENTS.md", "docs/i18n/README.fa.md", "docs/tasks/MR-DOCS-01/README.md"]) is True
     assert is_docs_only_paths(["profile/README.md", "docs/i18n/README.ja.md"]) is True
+    assert is_docs_only_paths(["README.md", "README.fa.md", "README.ar.md", "GEMINI.md", "docs/architecture/governance.md"]) is True
     assert is_docs_only_paths(["README.md", "src/index.ts"]) is False
+    assert is_docs_only_paths(["README.md", "package.json"]) is False
+    assert is_docs_only_paths(["README.md", "docs/config.json"]) is False
+    assert is_docs_only_paths(["README.md", "docs/../src/app.ts"]) is False
     assert is_docs_only_paths(["README.md", ".github/workflows/metarang-core.yml"]) is False
     assert is_docs_only_paths([]) is False
+
+    # Verify strict docs-only filter is synchronized in security-gate & auto-ci and Node-20 upload-artifact v4 / app-id are absent
+    sec_wf = Path(".github/workflows/reusable-security-gate.yml").read_text(encoding="utf-8")
+    auto_wf = Path(".github/workflows/reusable-auto-ci.yml").read_text(encoding="utf-8")
+    assert r"README\.[A-Za-z0-9_-]+\.md" in sec_wf
+    assert r"README\.[A-Za-z0-9_-]+\.md" in auto_wf
+    assert "if: needs.detect-stack.outputs.is_docs_only != 'true'" in sec_wf
+    for yf in sorted(glob.glob(".github/workflows/*.yml") + glob.glob("actions/**/action.yml", recursive=True)):
+        raw_y = Path(yf).read_text(encoding="utf-8")
+        assert "ea165f8d65b6e75b540449e92b4886f43607fa02" not in raw_y, f"Deprecated Node-20 upload-artifact v4 in {yf}"
+        assert not re.search(r"(?m)^\s+app-id:", raw_y), f"Deprecated app-id input in {yf}"
 
     valid_header = """<!-- METARANG-7LANG-HEADER-START -->
 <!-- METARANG-DOC-REV: 2026-12-20T20:00:00Z | abc1234 -->
