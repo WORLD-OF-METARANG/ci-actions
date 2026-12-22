@@ -8,11 +8,11 @@
   <meta itemprop="inLanguage" content="zh-CN" />
 </div>
 
-![审计版本](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![40仓库就绪度](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8条运行流](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+![审计版本](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![组织仓库就绪度](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![8条运行流](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **官方语言 (7/7):** [English](../../README.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md)
 
-> **架构角色 (`devops-cybersecurity` · `REPO-003`):** 不可变的 `Tier-0-Constitutional` 级核心 DevSecOps、零妥协 CI/CD 与 AI 红队治理引擎，通过经验证的浮动主标签 `@v2` 统一编排 **Metarang 国际开源元宇宙** 全部 40 个仓库。
+> **架构角色 (`devops-cybersecurity` · `REPO-003`):** 不可变的 `Tier-0-Constitutional` 级核心 DevSecOps、零妥协 CI/CD 与 AI 红队治理引擎，通过经验证的浮动主标签 `@v2` 统一编排 **Metarang 国际开源元宇宙** 全部活跃仓库（当前 41 个，由 `repo-registry.json` 动态管理）。
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG/ci-actions` — 核心 DevSecOps、代码治理与零妥协 CI/CD 引擎 (`@v2`)
@@ -21,7 +21,7 @@
 
 ## 1. 架构角色与四维治理分类法 (4D Taxonomy)
 
-`WORLD-OF-METARANG/ci-actions`（`REPO-003` / 运营别名 `REPO-038`，遵循 `AGPL-3.0-only` 许可证）是 **Metarang 国际开源元宇宙** 全部 40 个开源仓库的不可变核心 DevSecOps、Git 治理与持续集成引擎。通过经验证的浮动主标签 `@v2` 接入，本仓库以确定性的 **ci-actions@v2 四重零妥协质量门禁**、多技术栈自动构建与安全扫描、领域专属 Pull Request 护栏以及基于 Gemini AI 的上下文感知红队渗透代理，全面替代传统的单仓库分散式 CI 脚本。
+`WORLD-OF-METARANG/ci-actions`（`REPO-003` / 运营别名 `REPO-038`，遵循 `AGPL-3.0-only` 许可证）是 **Metarang 国际开源元宇宙** 全部活跃开源仓库（当前 41 个，由 `repo-registry.json` 动态管理）的不可变核心 DevSecOps、Git 治理与持续集成引擎。通过经验证的浮动主标签 `@v2` 接入，本仓库以确定性的 **ci-actions@v2 四重零妥协质量门禁**、多技术栈自动构建与安全扫描、领域专属 Pull Request 护栏以及基于 Gemini AI 的上下文感知红队渗透代理，全面替代传统的单仓库分散式 CI 脚本。
 
 无论是由通过 **时间隧道统一身份认证 (Time-Tunnel SSO)** 登录的人类贡献者提交，还是由自治工程代理发起的每一个 Pull Request，在合并前都必须通过四个强制校验阶段。通过规范验收并合并后，经过验证的贡献者元数据（`Citizen-ID`、`Task-UID` 与 KPI 评分）将自动写入 `WORLD-OF-METARANG/task-hub` 维护的 **XP 贡献积分账本与国际工程履历**。
 
@@ -44,7 +44,7 @@
 
 ## 2. 跨仓库架构与运行流
 
-由于 `ci-actions@v2` 位于 **Metarang 国际开源元宇宙** 执行平面的根节点，任何对可复用工作流签名、复合 Action 输出或集中安全策略文件的破坏性变更都会同步影响全部 40 个下游仓库。以下六个原子锁对等仓库与本仓库保持严格契约耦合：
+由于 `ci-actions@v2` 位于 **Metarang 国际开源元宇宙** 执行平面的根节点，任何对可复用工作流签名、复合 Action 输出或集中安全策略文件的破坏性变更都会同步影响全部活跃下游仓库（当前 41 个，由 `repo-registry.json` 动态管理）。以下六个原子锁对等仓库与本仓库保持严格契约耦合：
 
 - **`task-hub`：** 校验 `METARANG-HUB-META` 议题关联、`Task-UID`、`Citizen-ID` 以及 XP/KPI 归因。
 - **`audit-engine`：** 在 PR 阶段强制执行 **ci-actions@v2 四重零妥协质量门禁**，并在 Plane A 持续遥测中反向审计 `ci-actions` 自身。
@@ -57,7 +57,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -93,7 +93,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -121,7 +121,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%`（由 CI-for-CI 测试强制校验） |
 | `lf_line_endings_enforced` | `true`（`.gitattributes` 与二进制字节校验双重保障） |
 | `secrets_inherit_occurrences` | `0`（强制显式传递密钥） |
-| `gate_status_repo_count` 对比 `actual_org_repo_count` | 声明 `39` 个对比实际 `40` 个活跃仓库（已登记为 `SEC-CI-05`） |
+| `gate_status_repo_count` 对比 `actual_org_repo_count` | 已通过 `repo-registry.json` 动态对齐（当前 41 个活跃仓库）（已登记为 `SEC-CI-05`） |
 
 ---
 
@@ -308,14 +308,14 @@ python3 tests/test_workflows_and_actions.py
 | 问题编号 | 严重级别 | 代码位置 | 已验证取证结论 |
 | :--- | :---: | :--- | :--- |
 | **SEC-CI-01** | **HIGH** | `actions/scan-secrets/action.yml:13-17` | 通过 `curl -sSL` 下载 `gitleaks_8.21.2_linux_x64.tar.gz` 并直接安装至 `/usr/local/bin/gitleaks`，未校验固定的 SHA-256 压缩包摘要。 |
-| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | 全局白名单豁免了全部 40 个仓库的 `^\.github/workflows/` 与 `^docs/` 目录，导致工作流 YAML 与文档中的密钥泄露形成盲区。 |
+| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | 全局白名单豁免了全部活跃仓库（当前 41 个，由 `repo-registry.json` 动态管理）的 `^\.github/workflows/` 与 `^docs/` 目录，导致工作流 YAML 与文档中的密钥泄露形成盲区。 |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | 规则 `metarang-github-actions-unpinned-external-action` 使用 `severity: WARNING` 而非 `ERROR`，使未固定版本的可变第三方标签未能硬阻断 Semgrep。 |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | 顶层 `permissions` 全局授予了过宽的 `write` 权限（`contents`、`pull-requests`、`issues`、`security-events`），未按最小权限下沉至各作业级。 |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | `total_enforced_repositories` 仍滞后为 `39` 而非当前活跃的 `40` 个仓库（遗漏了 `audit-engine` `REPO-040`）。 |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | 已修复：与 `task-hub/schema/repo-registry.json` 动态对齐（当前 41 个活跃仓库）。 |
 
 ### 7.2 超大规模就绪度与优先级修复路线图
 
-取证审查同时识别出两项超大规模瓶颈（`PERF-CI-01`：每次 PR 均重复下载 Gitleaks 二进制而未启用缓存；`PERF-CI-02`：30 秒同步 Gemini 调用在 40 仓库并发 PR 洪峰下缺乏带抖动的指数退避）以及一项测试缺口（`TEST-CI-01`：`agents/redteam_agent.py` 与 `agents/context_collector.py` 共 337 行代码尚无单元测试）。修复工作通过 `task-hub` 中五项优先级任务推进：
+取证审查同时识别出两项超大规模瓶颈（`PERF-CI-01`：每次 PR 均重复下载 Gitleaks 二进制而未启用缓存；`PERF-CI-02`：30 秒同步 Gemini 调用在 多仓库并发 PR 洪峰下缺乏带抖动的指数退避）以及一项测试缺口（`TEST-CI-01`：`agents/redteam_agent.py` 与 `agents/context_collector.py` 共 337 行代码尚无单元测试）。修复工作通过 `task-hub` 中五项优先级任务推进：
 
 - **P0 — `MR-CI-01-GITLEAKS-SHA256`：** 固定期望 SHA-256 摘要并在安装 Gitleaks 前执行 `sha256sum -c` 校验。
 - **P0 — `MR-CI-02-GITLEAKS-ALLOWLIST-TIGHTEN`：** 移除 `configs/gitleaks.toml` 中对 `.github/workflows/` 与 `docs/` 的全局路径豁免。

@@ -35,7 +35,7 @@ Before designing, editing, or opening Pull Requests in any `WORLD-OF-METARANG` r
 
 ### Active Forensic Alerts (`AUDIT-v2026.12.19-R3`)
 - **`SEC-CI-01` (HIGH)** — `actions/scan-secrets/action.yml:13-17`: Downloads `gitleaks_8.21.2_linux_x64.tar.gz` via `curl -sSL` and installs it to `/usr/local/bin/gitleaks` without verifying its SHA-256 tarball checksum.
-- **`SEC-CI-02` (HIGH)** — `configs/gitleaks.toml:20-25`: Global allowlist exempts `^\.github/workflows/` and `^docs/` across all 40 repositories, creating a blind spot if secrets are leaked in workflow YAML or documentation files.
+- **`SEC-CI-02` (HIGH)** — `configs/gitleaks.toml:20-25`: Global allowlist exempts `^\.github/workflows/` and `^docs/` across all active repositories governed dynamically via `task-hub/schema/repo-registry.json` (currently 41), creating a blind spot if secrets are leaked in workflow YAML or documentation files.
 - **`SEC-CI-03` (MEDIUM)** — `configs/semgrep-custom-rules.yml:52`: Rule `metarang-github-actions-unpinned-external-action` uses `severity: WARNING` instead of `ERROR`, allowing mutable third-party tags in consumer workflows to avoid hard-failing Semgrep.
 - **`SEC-CI-04` (MEDIUM)** — `.github/workflows/metarang-core.yml:16-20`: Top-level `permissions` grants broad `write` scopes (`contents`, `pull-requests`, `issues`, `security-events`) globally instead of least-privilege per-job permissions.
 

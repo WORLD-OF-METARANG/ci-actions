@@ -56,7 +56,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -92,7 +92,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -120,7 +120,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%` (مفروضة بصرامة عبر اختبارات CI-for-CI) |
 | `lf_line_endings_enforced` | `true` (عبر `.gitattributes` وفحص البايتات الثنائي) |
 | `secrets_inherit_occurrences` | `0` (تمرير الأسرار صراحةً إلزامي بالكامل) |
-| `gate_status_repo_count` مقابل `actual_org_repo_count` | `39` معلنة مقابل `40` مستودعاً نشطاً (مرصودة في `SEC-CI-05`) |
+| `gate_status_repo_count` مقابل `actual_org_repo_count` | متوافقة ديناميكياً مع `task-hub/schema/repo-registry.json` (41 مستودعاً نشطاً) |
 
 ---
 
@@ -310,7 +310,7 @@ python3 tests/test_workflows_and_actions.py
 | **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | تستثني القائمة المسموحة العامة المسارين `^\.github/workflows/` و`^docs/` في جميع المستودعات الأربعين، ما يخلق نقطة عمياء لتسرب الأسرار في ملفات YAML والتوثيق. |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | تستخدم القاعدة `metarang-github-actions-unpinned-external-action` مستوى `severity: WARNING` بدلاً من `ERROR`، ما يسمح للوسوم القابلة للتغيير بتجاوز الفشل الصارم في Semgrep. |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | تمنح `permissions` العليا صلاحيات `write` واسعة (`contents` و`pull-requests` و`issues` و`security-events`) على مستوى الملف بدلاً من أقل امتياز لكل وظيفة. |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | لا تزال قيمة `total_enforced_repositories` عالقة عند `39` بدلاً من `40` مستودعاً نشطاً حالياً (مع إغفال `audit-engine` ذي المعرّف `REPO-040`). |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | تم الحل: تتوافق ديناميكياً مع `task-hub/schema/repo-registry.json` (41 مستودعاً نشطاً). |
 
 ### ٧.٢ الجاهزية فائقة النطاق وخارطة طريق المعالجة ذات الأولوية
 

@@ -7,11 +7,11 @@
   <meta itemprop="version" content="AUDIT-v2026.12.19-R3" />
   <meta itemprop="inLanguage" content="fa-IR" />
 
-![نسخه بازرسی](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![آمادگی ۴۰ مخزن](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![۸ جریان عملیاتی](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
+![نسخه بازرسی](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-audit-version.svg) ![آمادگی مخازن سازمان](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-stability.svg) ![۸ جریان عملیاتی](https://raw.githubusercontent.com/WORLD-OF-METARANG/audit-engine/main/badges/org-operational-flows.svg)
 
 **زبان‌های رسمی (۷/۷):** [English](../../README.md) · [فارسی](README.fa.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md)
 
-> **نقش معماری (`devops-cybersecurity` · `REPO-003`):** موتور تغییرناپذیر سطح `Tier-0-Constitutional` برای DevSecOps، CI/CD بدون استثنا و تیم قرمز هوش مصنوعی که تمام ۴۰ مخزن **متاورس رنگ (متارنگ)** را از طریق تگ شناور تأییدشده `@v2` هدایت می‌کند.
+> **نقش معماری (`devops-cybersecurity` · `REPO-003`):** موتور تغییرناپذیر سطح `Tier-0-Constitutional` برای DevSecOps، CI/CD بدون استثنا و تیم قرمز هوش مصنوعی که تمام مخازن فعال سازمان (هم‌اکنون ۴۱ مخزن با مدیریت پویا از `repo-registry.json`) **متاورس رنگ (متارنگ)** را از طریق تگ شناور تأییدشده `@v2` هدایت می‌کند.
 <!-- METARANG-7LANG-HEADER-END -->
 
 # `WORLD-OF-METARANG/ci-actions` — موتور مرکزی DevSecOps، حاکمیت کد و CI/CD بدون استثنا (`@v2`)
@@ -20,7 +20,7 @@
 
 ## ۱. نقش معماری و طبقه‌بندی حاکمیتی چهاربعدی (4D Taxonomy)
 
-مخزن `WORLD-OF-METARANG/ci-actions` (`REPO-003` / شناسه عملیاتی `REPO-038` با مجوز `AGPL-3.0-only`) موتور مرکزی و تغییرناپذیر DevSecOps، حاکمیت گیت و یکپارچه‌سازی مداوم است که استانداردهای مهندسی بنیادین را در سراسر تمام ۴۰ مخزن متن‌باز **متاورس رنگ (متارنگ)** اعمال می‌کند. این مخزن که از طریق تگ اصلی شناور و تأییدشده `@v2` مصرف می‌شود، اسکریپت‌های پراکنده CI پیشین را با **دروازه‌های چهارگانه بدون استثنای ci-actions@v2**، ساخت و ممیزی امنیتی چندپشته خودکار، گاردهای اختصاصی Pull Request در سطح دامنه و ایجنت تیم قرمز آگاه از زمینه مبتنی بر Gemini AI جایگزین می‌کند.
+مخزن `WORLD-OF-METARANG/ci-actions` (`REPO-003` / شناسه عملیاتی `REPO-038` با مجوز `AGPL-3.0-only`) موتور مرکزی و تغییرناپذیر DevSecOps، حاکمیت گیت و یکپارچه‌سازی مداوم است که استانداردهای مهندسی بنیادین را در سراسر تمام مخازن فعال سازمان (هم‌اکنون ۴۱ مخزن با مدیریت پویا از `repo-registry.json`) متن‌باز **متاورس رنگ (متارنگ)** اعمال می‌کند. این مخزن که از طریق تگ اصلی شناور و تأییدشده `@v2` مصرف می‌شود، اسکریپت‌های پراکنده CI پیشین را با **دروازه‌های چهارگانه بدون استثنای ci-actions@v2**، ساخت و ممیزی امنیتی چندپشته خودکار، گاردهای اختصاصی Pull Request در سطح دامنه و ایجنت تیم قرمز آگاه از زمینه مبتنی بر Gemini AI جایگزین می‌کند.
 
 تمامی درخواست‌های ادغام (Pull Request) که توسط مشارکت‌کنندگان انسانی احراز هویت‌شده از طریق **احراز هویت یکپارچه تونل زمان (SSO)** یا ایجنت‌های مهندسی خودکار ثبت می‌شوند، پیش از ادغام از چهار مرحله تأیید اجباری عبور می‌کنند. پس از تأیید مشخصات و ادغام، فراداده‌های راستی‌آزمایی‌شده مشارکت‌کننده (`Citizen-ID`، `Task-UID` و امتیازهای KPI) به‌صورت مستقیم در **دفترکل منصفانه امتیاز XP و رزومه بین‌المللی** در مخزن `WORLD-OF-METARANG/task-hub` ثبت می‌گردد.
 
@@ -43,7 +43,7 @@
 
 ## ۲. معماری بین‌مخزنی و جریان‌های اجرایی
 
-از آنجا که `ci-actions@v2` در ریشه صفحه اجرای **متاورس رنگ (متارنگ)** قرار دارد، هرگونه تغییر ناسازگار در امضای یک ورک‌فلو قابل استفاده مجدد، خروجی اکشن ترکیبی یا فایل سیاست مرکزی، به‌صورت هم‌زمان بر تمام ۴۰ مخزن پایین‌دستی اثر می‌گذارد. شش همتای قفل اتمی اتصال قراردادی مستقیم با این مخزن دارند:
+از آنجا که `ci-actions@v2` در ریشه صفحه اجرای **متاورس رنگ (متارنگ)** قرار دارد، هرگونه تغییر ناسازگار در امضای یک ورک‌فلو قابل استفاده مجدد، خروجی اکشن ترکیبی یا فایل سیاست مرکزی، به‌صورت هم‌زمان بر تمام مخازن فعال سازمان (هم‌اکنون ۴۱ مخزن با مدیریت پویا از `repo-registry.json`) پایین‌دستی اثر می‌گذارد. شش همتای قفل اتمی اتصال قراردادی مستقیم با این مخزن دارند:
 
 - **`task-hub`:** اعتبارسنجی پیوند ایشو با متادیتای `METARANG-HUB-META`، شناسه‌های `Task-UID` و `Citizen-ID` و ثبت امتیاز KPI/XP.
 - **`audit-engine`:** اعمال **دروازه‌های چهارگانه بدون استثنای ci-actions@v2** روی PRها و ممیزی مستمر خود `ci-actions` در صفحه تله‌متری Plane A.
@@ -56,7 +56,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Consumers["40 WORLD-OF-METARANG Repositories"]
+    subgraph Consumers["Active WORLD-OF-METARANG Repositories (41 via repo-registry.json)"]
         CALLER["metarang-core.yml\n(Zero-Touch Caller v2.3.0)"]
     end
 
@@ -92,7 +92,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     autonumber
-    participant PR as Consumer PR (Any of 40 Repos)
+    participant PR as Consumer PR (Any Active Repo)
     participant Gov as reusable-pr-governance.yml@v2
     participant Auto as reusable-auto-ci.yml@v2
     participant Sec as reusable-security-gate.yml@v2
@@ -120,7 +120,7 @@ sequenceDiagram
 | `third_party_sha40_pinning_pct` | `100.0%` (اجباری از طریق تست‌های CI-for-CI) |
 | `lf_line_endings_enforced` | `true` (از طریق `.gitattributes` و بررسی بایتی باینری) |
 | `secrets_inherit_occurrences` | `0` (ارسال صریح رازها کاملاً اجباری است) |
-| `gate_status_repo_count` در برابر `actual_org_repo_count` | `39` ثبت‌شده در برابر `40` مخزن فعال (ردیابی‌شده در `SEC-CI-05`) |
+| `gate_status_repo_count` در برابر `actual_org_repo_count` | هم‌ترازسازی پویا از طریق `task-hub/schema/repo-registry.json` (۴۱ مخزن فعال) |
 
 ---
 
@@ -307,14 +307,14 @@ python3 tests/test_workflows_and_actions.py
 | شناسه یافته | شدت | موقعیت در کد | مشاهده تأییدشده ممیزی |
 | :--- | :---: | :--- | :--- |
 | **SEC-CI-01** | **HIGH** | `actions/scan-secrets/action.yml:13-17` | بسته `gitleaks_8.21.2_linux_x64.tar.gz` را با `curl -sSL` دانلود و در `/usr/local/bin/gitleaks` نصب می‌کند بدون آنکه جمع‌کنترلی SHA-256 پین‌شده راستی‌آزمایی شود. |
-| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | فهرست مجاز سراسری مسیرهای `^\.github/workflows/` و `^docs/` را در تمام ۴۰ مخزن مستثنی کرده و نقطه کور نشت راز در ورک‌فلوها و مستندات ایجاد می‌کند. |
+| **SEC-CI-02** | **HIGH** | `configs/gitleaks.toml:20-25` | فهرست مجاز سراسری مسیرهای `^\.github/workflows/` و `^docs/` را در تمام مخازن فعال سازمان (هم‌اکنون ۴۱ مخزن با مدیریت پویا از `repo-registry.json`) مستثنی کرده و نقطه کور نشت راز در ورک‌فلوها و مستندات ایجاد می‌کند. |
 | **SEC-CI-03** | **MEDIUM** | `configs/semgrep-custom-rules.yml:52` | قانون `metarang-github-actions-unpinned-external-action` به‌جای `ERROR` از شدت `WARNING` استفاده می‌کند و اجازه می‌دهد تگ‌های متغیر شخص ثالث در Semgrep مسدود نشوند. |
 | **SEC-CI-04** | **MEDIUM** | `.github/workflows/metarang-core.yml:16-20` | بخش `permissions` سطح بالا دامنه‌های گسترده `write` (`contents`، `pull-requests`، `issues`، `security-events`) را به‌جای حداقل دسترسی در سطح هر جاب اعطا می‌کند. |
-| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | مقدار `total_enforced_repositories` همچنان روی `39` باقی مانده در حالی که اکنون `40` مخزن فعال وجود دارد (`audit-engine` با شناسه `REPO-040` لحاظ نشده است). |
+| **SEC-CI-05** | **LOW** | `configs/gate-status.json:4` | برطرف شد: هم‌ترازسازی پویا با `task-hub/schema/repo-registry.json` (۴۱ مخزن فعال). |
 
 ### ۷.۲ آمادگی فرامقیاس و نقشه راه اولویت‌بندی‌شده اصلاحات
 
-بازرسی کالبدشکافی همچنین دو گلوگاه فرامقیاس (`PERF-CI-01`: دانلود مجدد و بدون کش باینری Gitleaks در هر PR؛ `PERF-CI-02`: فراخوانی هم‌گام ۳۰ ثانیه‌ای جمینای بدون عقب‌نشینی نمایی با jitter هنگام موج PR در ۴۰ مخزن) و یک شکاف پوشش آزمون (`TEST-CI-01`: صفر آزمون واحد برای ۳۳۷ خط کد `agents/redteam_agent.py` و `agents/context_collector.py`) شناسایی کرده است. اصلاح این موارد از طریق پنج تحویل‌دادنی اولویت‌بندی‌شده در `task-hub` پیگیری می‌شود:
+بازرسی کالبدشکافی همچنین دو گلوگاه فرامقیاس (`PERF-CI-01`: دانلود مجدد و بدون کش باینری Gitleaks در هر PR؛ `PERF-CI-02`: فراخوانی هم‌گام ۳۰ ثانیه‌ای جمینای بدون عقب‌نشینی نمایی با jitter هنگام موج PR در مخازن فعال سازمان (هم‌اکنون ۴۱ مخزن با مدیریت پویا از `repo-registry.json`)) و یک شکاف پوشش آزمون (`TEST-CI-01`: صفر آزمون واحد برای ۳۳۷ خط کد `agents/redteam_agent.py` و `agents/context_collector.py`) شناسایی کرده است. اصلاح این موارد از طریق پنج تحویل‌دادنی اولویت‌بندی‌شده در `task-hub` پیگیری می‌شود:
 
 - **P0 — `MR-CI-01-GITLEAKS-SHA256`:** پین‌کردن هش SHA-256 و اعتبارسنجی `sha256sum -c` پیش از نصب باینری Gitleaks.
 - **P0 — `MR-CI-02-GITLEAKS-ALLOWLIST-TIGHTEN`:** حذف استثناهای کلی `.github/workflows/` و `docs/` از فهرست مجاز `configs/gitleaks.toml`.
