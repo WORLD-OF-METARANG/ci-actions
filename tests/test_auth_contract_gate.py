@@ -402,6 +402,8 @@ def test_canonical_metarang_core_and_pr_governance_burst_protection():
     assert "concurrency" in core_doc
     assert "github.event.pull_request.number || github.ref" in core_doc["concurrency"]["group"]
     assert "github.event_name == 'pull_request'" in str(core_doc["concurrency"]["cancel-in-progress"])
+    pr_types = (core_doc.get("on") or core_doc.get(True) or {}).get("pull_request", {}).get("types", [])
+    assert "labeled" not in pr_types, f"Bot taxonomy label storms prevented by excluding 'labeled': {pr_types}"
     assert "arbitration-gate" in core_doc["jobs"]
     assert core_doc["jobs"]["arbitration-gate"]["uses"].endswith("reusable-arbitration-gate.yml@v2")
     assert core_doc["jobs"]["ai-spec-gate"]["needs"] == ["governance", "security-gate"]
@@ -410,3 +412,104 @@ def test_canonical_metarang_core_and_pr_governance_burst_protection():
     assert "METARANG-GOV-FAIL-DIGEST:" in gov_wf
     assert "listComments" in gov_wf
     assert "updateComment" not in gov_wf, "Zero PATCH edits allowed per GOV-PR-TIMELINE-02"
+
+
+def test_ci05_allows_infra_cache_degradation_catch_in_worker_js_while_catching_auth_silent_catch():
+    worker_js_snippet = """
+    async function handleAdminSync(request, env) {
+      const auth = request.headers.get("Authorization") || "";
+      if (!auth.startsWith("Bearer ")) return new Response("Unauthorized", { status: 401 });
+      if (new URL(request.url).pathname === "/admin/sync-repos") {
+        return new Response("ok");
+      }
+    }
+
+    async function ephemeralCachePut(key, strVal, safeTtl, envObj) {
+      const edgeCache = globalThis.caches.default;
+      try {
+        await edgeCache.put(new Request("https://cache.metarang.com/" + key), new Response(strVal));
+      } catch {}
+    }
+
+    async function recordVerifiedBaleReceipt(env, receipt) {
+      try {
+        await ephemeralCachePut("bale_disc_delivered:" + receipt.disc_number, JSON.stringify(receipt), 604800, env);
+      } catch {}
+    }
+    """
+    violations = acg.scan_source_text("worker.js", worker_js_snippet)
+    silent_catches = [v for v in violations if v["rule_id"] == "AUTH-SILENT-CATCH"]
+    assert silent_catches == [], f"Infra cache degradation catch in worker.js must not be falsely flagged: {silent_catches}"
+
+    non_auth_file_real_auth_catch = """
+    export async function bootstrapClient(token) {
+      try {
+        await fetch("/api/auth/session", { headers: { Authorization: `Bearer ${token}` } });
+      } catch (err) {
+        // swallowed auth failure
+      }
+    }
+    """
+    real_violations = acg.scan_source_text("src/bootstrap.ts", non_auth_file_real_auth_catch)
+    assert any(v["rule_id"] == "AUTH-SILENT-CATCH" for v in real_violations), (
+        f"Real /api/auth silent catch in non-auth file must still be caught: {real_violations}"
+    )
+
+    # LoginMenuModule.tsx fixture must still be strictly caught
+    login_violations = acg.scan_source_text(
+        "src/components/shared/sidebar/LoginMenuModule.tsx",
+        REAL_LOGIN_MENU_TSX_DEFECT,
+    )
+    assert any(v["rule_id"] == "AUTH-SILENT-CATCH" for v in login_violations)
+    assert any(v["rule_id"] == "AUTH-COOKIE-PATH" for v in login_violations)
+
+
+def test_ai_spec_gate_and_redteam_deterministic_backoff_and_push_docs_guard():
+    import io
+    import urllib.error
+    from unittest.mock import patch
+
+    ai_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ai-spec-gate.yml").read_text(encoding="utf-8")
+    assert "[5000, 15000, 30000]" in ai_wf, "reusable-ai-spec-gate.yml must use 3-attempt [5000, 15000, 30000]ms backoff"
+    assert "updateComment" not in ai_wf, "Zero PATCH edits allowed on AI Spec Gate comments per GOV-PR-TIMELINE-02"
+    assert "head_sha" in ai_wf
+
+    sec_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-security-gate.yml").read_text(encoding="utf-8")
+    auto_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-auto-ci.yml").read_text(encoding="utf-8")
+    doc_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-post-merge-doc-sync.yml").read_text(encoding="utf-8")
+    assert "github.event.before" in sec_wf
+    assert "github.event.before" in auto_wf
+    assert "GEMINI.md" in doc_wf
+    assert "git diff --cached --quiet" in doc_wf
+
+    sys.path.insert(0, str(REPO_ROOT / "agents"))
+    import redteam_agent as rta  # noqa: E402
+
+    assert rta.GEMINI_RETRY_BACKOFF_SECS == (5, 15, 30)
+    calls = {"n": 0}
+    sleeps = []
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "candidates": [{"content": {"parts": [{"text": json.dumps({"findings": [], "summary_en": "ok", "summary_fa": "ok"})}]}}]
+            }).encode("utf-8")
+
+    def fake_urlopen(req, timeout=120):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(b"upstream 503"))
+        return FakeResp()
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep", side_effect=sleeps.append):
+        res = rta.call_gemini("key", "gemini-3.8-flash", "sys", "user")
+    assert res["summary_en"] == "ok"
+    assert calls["n"] == 3
+    assert sleeps == [5, 15]
+

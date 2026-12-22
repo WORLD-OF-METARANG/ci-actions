@@ -52,13 +52,15 @@ jobs:
               sys.exit(1)
           print("Zero-Override Security Policy verified for", cfg.get("organization"))
           '
-      - name: Detect Strict Docs-Only PR Scope
+      - name: Detect Strict Docs-Only PR/Push Scope
         id: docs_filter
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
           import os, re, subprocess
@@ -66,12 +68,31 @@ jobs:
               r"^(?:README\.md|README\.[A-Za-z0-9_-]+\.md|profile/README\.md|profile/README\.[A-Za-z0-9_-]+\.md|"
               r"GEMINI\.md|AGENTS\.md|docs/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.md)$"
           )
+          zero_sha = "0" * 40
+          event_name = os.environ.get("EVENT_NAME", "")
+          base_sha = ""
+          head_sha = ""
+          if event_name == "pull_request":
+              base_sha = os.environ.get("BASE_SHA", "")
+              head_sha = os.environ.get("HEAD_SHA", "")
+          elif event_name == "push":
+              base_sha = os.environ.get("PUSH_BEFORE_SHA", "")
+              head_sha = os.environ.get("PUSH_SHA", "")
+              if not base_sha or base_sha == zero_sha:
+                  try:
+                      base_sha = subprocess.check_output(
+                          ["git", "rev-parse", "--verify", "HEAD~1"],
+                          text=True,
+                          stderr=subprocess.DEVNULL,
+                      ).strip()
+                  except Exception:
+                      base_sha = ""
           is_docs_only = False
-          if os.environ.get("EVENT_NAME") == "pull_request" and os.environ.get("BASE_SHA") and os.environ.get("HEAD_SHA"):
+          if base_sha and head_sha:
               try:
                   files = [
                       p.strip().replace("\\", "/") for p in subprocess.check_output(
-                          ["git", "diff", "--name-only", os.environ["BASE_SHA"], os.environ["HEAD_SHA"]],
+                          ["git", "diff", "--name-only", base_sha, head_sha],
                           text=True,
                       ).splitlines() if p.strip()
                   ]
@@ -84,7 +105,7 @@ jobs:
                   is_docs_only = False
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"is_docs_only={'true' if is_docs_only else 'false'}\n")
-          print(f"security-gate is_docs_only={is_docs_only}")
+          print(f"security-gate event={event_name} is_docs_only={is_docs_only}")
           PY
       - name: Detect Project Stack
         id: stack

@@ -85,10 +85,24 @@ CATCH_BLOCK_RE = re.compile(
     r"\bcatch\s*(?:\([^)]*\))?\s*\{([^{}]*)\}",
     re.DOTALL,
 )
+AUTH_TRY_OP_RE = re.compile(
+    r"(?:/api/auth\b|/oauth\b|/sso\b|\blogin\b|\blogout\b|\bsignIn\b|\bsignOut\b|"
+    r"\bsetCookie\b|document\.cookie\b|Cookies\.set\b|Cookies\.remove\b|"
+    r"\bAuthorization\b|\bBearer\b|\brefreshToken\b|\baccessToken\b|\bauthToken\b|"
+    r"\bverifyJwt\b|\bverifyToken\b|\bintrospect\b|\bauthenticate\b|\bauthorize\b|"
+    r"\bgetSession\b|\bsessionToken\b|\boauthCallback\b|\bredirect_to\b|\bback_url\b)",
+    re.IGNORECASE,
+)
+INFRA_CACHE_TRY_RE = re.compile(
+    r"(?:caches\.default|\bedgeCache\b|\bephemeralCache(?:Get|Put|Delete)\b|"
+    r"\bbuildEphemeralCacheRequest\b|\bREPO_REGISTRY_KV\b|\bkv\.(?:get|put|delete)\b|"
+    r"\bcache\.(?:match|put|delete)\b|\bbale_recent_receipts\b|\bbale_disc_delivered\b)",
+    re.IGNORECASE,
+)
 
 # 4. AUTH-CITIZEN-ID-CASE: case-sensitive HM-\d+ or Citizen-ID equality without case folding
 HM_LITERAL_CMP_RE = re.compile(
-    r"""(?:["']HM-\d{4,10}["']\s*(?:===?|!==?)\s*[^\n;)]+|[^\n;(]+\s*(?:===?|!==?)\s*["']HM-\d{4,10}["'])""",
+    r"""(?:["']HM-(?!0{4,10}["'])\d{4,10}["']\s*(?:===?|!==?)\s*[^\n;)]+|[^\n;(]+\s*(?:===?|!==?)\s*["']HM-(?!0{4,10}["'])\d{4,10}["'])""",
     re.IGNORECASE,
 )
 CITIZEN_ID_VAR_RE = r"(?:citizen_?id|citizenId|citizenCode|citizen_code|hm_?code|hmCode|hm_?id|hmId)"
@@ -116,6 +130,32 @@ def _strip_comments(block: str) -> str:
     without_block = re.sub(r"/\*.*?\*/", "", block, flags=re.DOTALL)
     without_line = re.sub(r"//[^\n]*", "", without_block)
     return without_line.strip()
+
+
+def _extract_preceding_try_body(text: str, catch_start: int) -> str:
+    """Walk backwards from `catch` to extract the body of its matching `try { ... }` block."""
+    idx = catch_start - 1
+    while idx >= 0 and text[idx].isspace():
+        idx -= 1
+    if idx < 0 or text[idx] != "}":
+        return ""
+    depth = 0
+    open_pos = -1
+    for pos in range(idx, -1, -1):
+        ch = text[pos]
+        if ch == "}":
+            depth += 1
+        elif ch == "{":
+            depth -= 1
+            if depth == 0:
+                open_pos = pos
+                break
+    if open_pos < 0:
+        return ""
+    prefix = text[max(0, open_pos - 32) : open_pos]
+    if not re.search(r"\btry\s*$", prefix):
+        return ""
+    return text[open_pos + 1 : idx]
 
 
 def _is_scannable_runtime_file(filename: str) -> bool:
@@ -271,10 +311,15 @@ def scan_source_text(filename: str, text: str, *, added_lines_only: set[str] | N
             body = m.group(1)
             if _strip_comments(body) == "":
                 line_no = _line_number_at(text, m.start())
-                # Verify local auth context if filename itself wasn't obviously auth-related
+                try_body = _extract_preceding_try_body(text, m.start())
+                try_has_auth_op = bool(AUTH_TRY_OP_RE.search(try_body))
+                try_is_pure_infra_cache = bool(try_body and INFRA_CACHE_TRY_RE.search(try_body) and not try_has_auth_op)
+                if try_is_pure_infra_cache:
+                    continue
                 if not is_auth_file:
-                    start_ctx = max(0, m.start() - 600)
-                    if not AUTH_CONTEXT_CONTENT_RE.search(text[start_ctx : m.end()]):
+                    # Non-auth files (e.g. Cloudflare Workers, routers, scripts) are only flagged when
+                    # the try block itself executes an auth/SSO/login/session/cookie operation.
+                    if not try_has_auth_op:
                         continue
                 _add(
                     "AUTH-SILENT-CATCH",

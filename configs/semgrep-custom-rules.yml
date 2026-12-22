@@ -132,6 +132,7 @@ rules:
                 ...
               } catch {
               }
+      - pattern-not-regex: '(?is)try\s*\{[^}]*(?:caches\.default|\bedgeCache\b|\bephemeralCache(?:Get|Put|Delete)\b)[^}]*\}\s*catch'
     metadata:
       category: correctness
       cwe: "CWE-390: Detection of Error Condition Without Action"
