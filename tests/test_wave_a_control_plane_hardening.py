@@ -165,8 +165,10 @@ def test_deterministic_spec_auditor_pass_and_fail_closed(tmp_path: pathlib.Path)
 
 def test_wave_a_workflow_hygiene_and_cascade_wiring():
     ai_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ai-spec-gate.yml").read_text(encoding="utf-8")
+    assert "gemini-3.5-flash-lite" in ai_wf
     assert "gemini-2.5-flash" in ai_wf
     assert "gemini-2.5-flash-lite" in ai_wf
+    assert "maxAttemptsPerKeyModel" in ai_wf
     assert "GEMINI_API_KEY_POOL" in ai_wf
     assert "GEMINI_API_KEY_FALLBACK" in ai_wf
     assert "parseKeyPool" in ai_wf
