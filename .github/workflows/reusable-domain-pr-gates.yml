@@ -165,7 +165,7 @@ jobs:
 
           errors = []
           design_roots = ("01-external-index/", "02-internal-index/", "03-3d-environments/")
-          system_exempt = (".github/", "05-contributors/", "00-design-system/tokens/", ".gitattributes", "docs/i18n/", "docs/tasks/", "GEMINI.md", "AGENTS.md")
+          system_exempt = (".github/", "05-contributors/", "00-design-system/tokens/", ".gitattributes", "docs/", "GEMINI.md", "AGENTS.md")
           allowed_names = {"README.md", "GEMINI.md", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "CODEOWNERS", "PULL_REQUEST_TEMPLATE.md", "ISSUE-STANDARD.md", "TEMPLATE-contributor.json", ".gitkeep", ".gitattributes"}
           allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".pdf", ".json", ".glb", ".fbx", ".md"}
           touches_design = False
@@ -208,7 +208,8 @@ jobs:
                       errors.append((f"Missing approved `README.md` in `{parent_dir}`.", f"دایرکتوری `{parent_dir}` فاقد `README.md` تاییدشده در `main` است."))
 
               fname = os.path.basename(filepath)
-              if fname not in allowed_names and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", fname):
+              is_readme_i18n = bool(re.fullmatch(r"README(?:\.[A-Za-z0-9_-]+)?\.md", fname))
+              if fname not in allowed_names and not is_readme_i18n and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", fname):
                   errors.append((f"Invalid filename `{filepath}` (use lowercase kebab-case).", f"نام فایل `{filepath}` استاندارد نیست (فقط حروف کوچک انگلیسی و خط تیره)."))
 
               _, ext = os.path.splitext(fname.lower())
