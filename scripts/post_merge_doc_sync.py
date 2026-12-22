@@ -86,11 +86,13 @@ def sync_repo_docs(repo_root: Path, commit_sha: str, iso_utc: str | None = None)
     for rel in targets:
         fp = repo_root / rel
         original = fp.read_text(encoding="utf-8")
-        content = stamp_doc_rev(original, ts, short_sha)
-        content = replace_bounded_section(content, "RECENT_DELIVERIES", delivery_md)
-        if content != original:
-            fp.write_text(content.replace("\r\n", "\n"), encoding="utf-8")
-            updated.append(rel)
+        bounded_content = replace_bounded_section(original, "RECENT_DELIVERIES", delivery_md)
+        has_doc_rev = DOC_REV_RE.search(original) is not None
+        if bounded_content != original or not has_doc_rev:
+            content = stamp_doc_rev(bounded_content, ts, short_sha)
+            if content != original:
+                fp.write_text(content.replace("\r\n", "\n"), encoding="utf-8")
+                updated.append(rel)
 
     return {
         "synced_at": ts,

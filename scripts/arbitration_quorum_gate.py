@@ -20,6 +20,7 @@ If ANY arbiter casts a VETO, the aggregate verdict is VETO (blocking merge).
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -371,6 +372,63 @@ def _pr_priority_key(pr_meta: dict[str, Any]) -> tuple[int, int, int]:
     return (tier, -sev, pr_num)
 
 
+DEPENDABOT_LEASE_TTL_SECONDS = 7 * 24 * 3600
+FAILING_CI_CONCLUSIONS = {"failure", "timed_out", "cancelled", "action_required"}
+
+
+def _extract_dependabot_package_scope(meta: dict[str, Any]) -> str:
+    head_ref = str(meta.get("head_ref") or meta.get("headRef") or "").strip().lower()
+    if head_ref.startswith("dependabot/"):
+        parts = [p for p in head_ref.split("/") if p]
+        if len(parts) >= 3:
+            return "/".join(parts[1:])
+    title = str(meta.get("title") or meta.get("pr_title") or "").strip().lower()
+    m = re.search(r"\bbump\s+([a-z0-9@._/-]+)\s+from\b", title, re.IGNORECASE)
+    return m.group(1) if m else ""
+
+
+def is_dependabot_lease_stale_or_failing(meta: dict[str, Any], now_utc: datetime | None = None) -> bool:
+    author = str(meta.get("author") or meta.get("pr_author") or "")
+    head_ref = str(meta.get("head_ref") or meta.get("headRef") or "")
+    raw_labels = meta.get("labels") or []
+    labels = {
+        str(lbl.get("name") if isinstance(lbl, dict) else lbl or "").strip().lower()
+        for lbl in raw_labels
+        if lbl
+    }
+    if not _is_dependabot_pr(author, head_ref, labels, bool(meta.get("is_dependabot") or meta.get("isDependabot"))):
+        return False
+
+    if bool(meta.get("ci_failing") or meta.get("ciFailing")):
+        return True
+    if bool(meta.get("is_stale") or meta.get("isStale")):
+        return True
+    if bool(meta.get("draft")):
+        return True
+
+    conclusion = str(meta.get("ci_conclusion") or meta.get("ciConclusion") or "").strip().lower()
+    if conclusion in FAILING_CI_CONCLUSIONS:
+        return True
+
+    mergeable_state = str(meta.get("mergeable_state") or meta.get("mergeableState") or "").strip().lower()
+    if mergeable_state in {"dirty", "behind"}:
+        return True
+
+    if "arbitration:veto" in labels or "stale" in labels:
+        return True
+
+    updated_raw = str(meta.get("updated_at") or meta.get("updatedAt") or "").strip()
+    if updated_raw:
+        try:
+            updated_dt = datetime.fromisoformat(updated_raw.replace("Z", "+00:00"))
+            ref_now = now_utc or datetime.now(timezone.utc)
+            if (ref_now - updated_dt).total_seconds() > DEPENDABOT_LEASE_TTL_SECONDS:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
 def _is_superseded_overlap(
     my_meta: dict[str, Any],
     other_meta: dict[str, Any],
@@ -385,6 +443,18 @@ def _is_superseded_overlap(
     other_title = str(other_meta.get("title") or "")
     my_is_bot = bool(my_meta.get("is_bot"))
     other_is_bot = bool(other_meta.get("is_bot"))
+    my_is_dep = _is_dependabot_pr(
+        str(my_meta.get("author") or ""),
+        str(my_meta.get("head_ref") or my_meta.get("headRef") or ""),
+        None,
+        bool(my_meta.get("is_dependabot") or my_meta.get("isDependabot")),
+    )
+    other_is_dep = _is_dependabot_pr(
+        str(other_meta.get("author") or ""),
+        str(other_meta.get("head_ref") or other_meta.get("headRef") or ""),
+        None,
+        bool(other_meta.get("is_dependabot") or other_meta.get("isDependabot")),
+    )
 
     # TH-04 Promotion Protection (GOV-STAGE-11):
     # Official stage promotion PRs (`staging -> main` and `promote/<TASK-UID> -> main`)
@@ -413,6 +483,13 @@ def _is_superseded_overlap(
         if STAGING_PROMOTE_RE.search(other_title) or (other_is_bot and other_num < my_num):
             return "SUPERSEDED_STALE_WORKFLOW_PR"
 
+    # 3. Newer Dependabot PR targeting identical dependency scope supersedes older Dependabot PR
+    if my_is_dep and other_is_dep and my_num > other_num:
+        my_scope = _extract_dependabot_package_scope(my_meta)
+        other_scope = _extract_dependabot_package_scope(other_meta)
+        if my_scope and other_scope and my_scope == other_scope:
+            return "SUPERSEDED_DEPENDABOT_PR"
+
     return None
 
 
@@ -420,11 +497,13 @@ def resolve_th04_priority_lease(
     my_pr: dict[str, Any],
     concurrent_overlaps: list[dict[str, Any]],
     stage_branch: str = "staging",
+    now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """Resolve concurrent file overlaps deterministically: single LEASE-HOLDER vs TH-04-QUEUED followers."""
     active_blockers: list[dict[str, Any]] = []
     queued_followers: list[dict[str, Any]] = []
     superseded_prs: list[dict[str, Any]] = []
+    released_dependabot_leases: list[dict[str, Any]] = []
 
     my_key = _pr_priority_key(my_pr)
     for ov in concurrent_overlaps or []:
@@ -432,16 +511,30 @@ def resolve_th04_priority_lease(
         if not shared:
             continue
         other_num = int(ov.get("pr_number") or ov.get("prNumber") or 0)
+        other_author = str(ov.get("author") or "")
+        other_head_ref = str(ov.get("head_ref") or ov.get("headRef") or "")
+        other_is_dep = _is_dependabot_pr(
+            other_author,
+            other_head_ref,
+            None,
+            bool(ov.get("is_dependabot") or ov.get("isDependabot")),
+        )
         other_meta = {
             "pr_number": other_num,
             "title": ov.get("title") or ov.get("pr_title") or "",
             "body": ov.get("body") or ov.get("pr_body") or "",
-            "author": ov.get("author") or "",
-            "head_ref": ov.get("head_ref") or ov.get("headRef") or "",
+            "author": other_author,
+            "head_ref": other_head_ref,
             "base_ref": ov.get("base_ref") or ov.get("baseRef") or "",
             "labels": ov.get("labels") or [],
-            "is_bot": bool(ov.get("is_bot") or ov.get("isBot") or str(ov.get("author") or "").lower().endswith("[bot]")),
-            "is_dependabot": bool(ov.get("is_dependabot") or ov.get("isDependabot")),
+            "updated_at": ov.get("updated_at") or ov.get("updatedAt") or "",
+            "draft": bool(ov.get("draft")),
+            "ci_failing": bool(ov.get("ci_failing") or ov.get("ciFailing")),
+            "ci_conclusion": ov.get("ci_conclusion") or ov.get("ciConclusion") or "",
+            "mergeable_state": ov.get("mergeable_state") or ov.get("mergeableState") or "",
+            "is_stale": bool(ov.get("is_stale") or ov.get("isStale")),
+            "is_bot": bool(ov.get("is_bot") or ov.get("isBot") or other_author.lower().endswith("[bot]") or other_is_dep),
+            "is_dependabot": other_is_dep,
             "task_uid": ov.get("task_uid") or _extract_task_uid(str(ov.get("title") or ""), str(ov.get("body") or "")),
         }
 
@@ -450,6 +543,15 @@ def resolve_th04_priority_lease(
             superseded_prs.append({
                 "pr_number": other_num,
                 "reason": superseded_reason,
+                "files": shared,
+            })
+            continue
+
+        # Stale, failing, draft, or vetoed dependabot[bot] PRs MUST NOT hold indefinite active file leases
+        if other_is_dep and is_dependabot_lease_stale_or_failing(other_meta, now_utc=now_utc):
+            released_dependabot_leases.append({
+                "pr_number": other_num,
+                "reason": "STALE_OR_FAILING_DEPENDABOT_LEASE",
                 "files": shared,
             })
             continue
@@ -491,6 +593,7 @@ def resolve_th04_priority_lease(
             "active_blockers": [],
             "queued_followers": queued_followers,
             "superseded_prs": superseded_prs,
+            "released_dependabot_leases": released_dependabot_leases,
         }
 
     winner = active_blockers[0]
@@ -500,6 +603,7 @@ def resolve_th04_priority_lease(
         "active_blockers": active_blockers,
         "queued_followers": queued_followers,
         "superseded_prs": superseded_prs,
+        "released_dependabot_leases": released_dependabot_leases,
     }
 
 

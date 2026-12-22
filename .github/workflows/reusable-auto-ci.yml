@@ -21,6 +21,7 @@ jobs:
       has_json_assets: ${{ steps.scan.outputs.has_json_assets }}
       is_docs_only: ${{ steps.scan.outputs.is_docs_only }}
       touches_readme: ${{ steps.scan.outputs.touches_readme }}
+      is_canonical_caller_sync: ${{ steps.canonical_caller.outputs.is_canonical_caller_sync }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,6 +94,34 @@ jobs:
               fh.write(f"touches_readme={'true' if touches_readme else 'false'}\n")
           print(f"auto-ci event={event_name} is_docs_only={is_docs_only} touches_readme={touches_readme}")
           PY
+      - name: Checkout ci-actions canonical template
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+      - name: Verify Exact-Hash Canonical metarang-core.yml Caller Sync
+        id: canonical_caller
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            VERIFIER="_ci_actions/scripts/verify_canonical_caller_sync.py"
+            if [ -f "scripts/verify_canonical_caller_sync.py" ]; then
+              VERIFIER="scripts/verify_canonical_caller_sync.py"
+            fi
+            python3 "$VERIFIER" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --repo-root . \
+              --canonical "_ci_actions/.github/workflows/metarang-core.yml"
+          else
+            echo "is_canonical_caller_sync=false" >> "$GITHUB_OUTPUT"
+          fi
 
   ci-docs-7lang-parity:
     needs: detect-stack
@@ -128,7 +157,7 @@ jobs:
 
   ci-node:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_node == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && inputs.ci_profile != 'nextjs-isolated'
+    if: needs.detect-stack.outputs.has_node == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true' && inputs.ci_profile != 'nextjs-isolated'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -174,7 +203,7 @@ jobs:
 
   ci-golang:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_go == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.has_go == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,7 +217,7 @@ jobs:
 
   ci-php-laravel:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_php == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.has_php == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,7 +232,7 @@ jobs:
 
   ci-solidity-foundry:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_foundry == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.has_foundry == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,7 +246,7 @@ jobs:
 
   ci-python:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_python == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.has_python == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,7 +261,7 @@ jobs:
 
   ci-assets-json-check:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_json_assets == 'true' && needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.has_json_assets == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
