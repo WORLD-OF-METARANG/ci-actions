@@ -73,6 +73,23 @@ jobs:
                 if (shared.length > 0) {
                   const otherLogin = String(other.user?.login || '');
                   const otherIsDep = otherLogin.toLowerCase().startsWith('dependabot') || String(other.head?.ref || '').startsWith('dependabot/');
+                  let otherCiFailing = false;
+                  if (otherIsDep && other.head?.sha) {
+                    try {
+                      const depChecks = await github.rest.checks.listForRef({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        ref: other.head.sha,
+                        per_page: 50,
+                      });
+                      const depRuns = depChecks?.data?.check_runs || [];
+                      otherCiFailing = depRuns.some(
+                        r => r.status === 'completed' && r.name !== 'governance-arbitration-quorum' && ['failure', 'timed_out', 'cancelled', 'action_required'].includes(String(r.conclusion || '').toLowerCase())
+                      );
+                    } catch (checkErr) {
+                      core.warning(`Dependabot check-run lookup warning for #${other.number}: ${checkErr.message}`);
+                    }
+                  }
                   concurrent_overlaps.push({
                     pr_number: other.number,
                     title: other.title || '',
@@ -81,12 +98,17 @@ jobs:
                     head_ref: other.head?.ref || '',
                     base_ref: other.base?.ref || '',
                     labels: (other.labels || []).map(l => typeof l === 'string' ? l : l?.name).filter(Boolean),
+                    updated_at: other.updated_at || '',
+                    draft: Boolean(other.draft),
+                    ci_failing: otherCiFailing,
                     is_bot: other.user?.type === 'Bot' || otherLogin.endsWith('[bot]') || otherIsDep,
                     is_dependabot: otherIsDep,
                     files: shared,
                   });
                 }
-              } catch (_) {}
+              } catch (ovErr) {
+                core.warning(`Overlap inspection skipped for PR #${other.number}: ${ovErr.message}`);
+              }
             }
             let algorithm_registry = { algorithms: [] };
             try {

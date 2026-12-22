@@ -16,9 +16,14 @@ on:
     secrets:
       GOVERNANCE_SYNC_TOKEN:
         required: false
+      GOVERNANCE_APP_ID:
+        required: false
+      GOVERNANCE_APP_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   post-merge-doc-sync:
@@ -26,11 +31,19 @@ jobs:
     if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-doc-sync]')
     runs-on: ubuntu-latest
     steps:
+      - name: Mint Short-Lived Governance App Token (Optional)
+        id: app_token
+        if: secrets.GOVERNANCE_APP_ID != '' && secrets.GOVERNANCE_APP_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.GOVERNANCE_APP_ID }}
+          private-key: ${{ secrets.GOVERNANCE_APP_PRIVATE_KEY }}
+
       - name: Checkout target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-          token: ${{ secrets.GOVERNANCE_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app_token.outputs.token || secrets.GOVERNANCE_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Checkout ci-actions engine
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,7 +84,9 @@ jobs:
         shell: bash
         env:
           TARGET_BRANCH: ${{ inputs.target_branch }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GOVERNANCE_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           SYNC_SCRIPT="_ci_actions/scripts/post_merge_doc_sync.py"
           if [ -f "scripts/post_merge_doc_sync.py" ]; then
             SYNC_SCRIPT="scripts/post_merge_doc_sync.py"
@@ -89,16 +104,51 @@ jobs:
           fi
           git add -- "${STAGE_PATHS[@]}"
           if ! git diff --cached --quiet -- "${STAGE_PATHS[@]}"; then
-            git config user.name "metarang-governance[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git config user.name "world-of-metarang-governance-app[bot]"
+            git config user.email "6097802+world-of-metarang-governance-app[bot]@users.noreply.github.com"
             git commit -s -m "docs(auto-sync): refresh bounded README sections & METARANG-DOC-REV [skip-doc-sync] [skip ci]"
-            if ! PUSH_ERR=$(git push origin "HEAD:$TARGET_BRANCH" 2>&1); then
+            set +e
+            PUSH_ERR=$(git push origin "HEAD:$TARGET_BRANCH" 2>&1)
+            PUSH_RC=$?
+            set -e
+            if [ "$PUSH_RC" -ne 0 ]; then
               echo "$PUSH_ERR"
               if echo "$PUSH_ERR" | grep -qiE "GH006|protected branch|required status checks"; then
-                echo "::notice::Skipped direct push to protected branch '$TARGET_BRANCH' (required status checks active; configure GOVERNANCE_SYNC_TOKEN with bypass rights or sync via PR)."
-                exit 0
+                FALLBACK_BRANCH="chore/auto-post-merge-doc-sync"
+                echo "::notice::Direct push to protected branch '$TARGET_BRANCH' declined (GH006); opening/updating automated governance PR on '$FALLBACK_BRANCH' so zero generated docs are discarded."
+                git push --force origin "HEAD:refs/heads/${FALLBACK_BRANCH}"
+                EXISTING_PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$FALLBACK_BRANCH" --base "$TARGET_BRANCH" --state open --json number --jq '.[0].number // empty')
+                PR_TITLE="docs(auto-sync): refresh bounded README sections & METARANG-DOC-REV"
+                PR_BODY=$(cat <<'EOF'
+          - **Task-UID:** `MR-PATH1-STEP4C-CONTROL-PLANE-CLOSURE-AND-DEPENDABOT-GOVERNANCE`
+          - **Citizen-ID:** `HM-2000001`
+          - Refs WORLD-OF-METARANG/task-hub#160
+
+          Automated post-merge documentation sync fallback PR opened because direct push to the protected branch was rejected (`GH006`). Zero generated README / 7-language parity updates were discarded.
+
+          - [x] **DCO Sign-Off:** I certify under the Developer Certificate of Origin (DCO 1.1) that these automated documentation updates are derived deterministically from repository state.
+          - [x] **License Agreement:** Contributions are licensed under `AGPL-3.0-only`.
+          EOF
+                )
+                if [ -n "$EXISTING_PR" ]; then
+                  echo "Updated existing post-merge doc-sync fallback PR #${EXISTING_PR} on ${FALLBACK_BRANCH}."
+                else
+                  gh pr create \
+                    --repo "$GITHUB_REPOSITORY" \
+                    --base "$TARGET_BRANCH" \
+                    --head "$FALLBACK_BRANCH" \
+                    --title "$PR_TITLE" \
+                    --body "$PR_BODY" \
+                    --label "automation:auto-merge" || gh pr create \
+                    --repo "$GITHUB_REPOSITORY" \
+                    --base "$TARGET_BRANCH" \
+                    --head "$FALLBACK_BRANCH" \
+                    --title "$PR_TITLE" \
+                    --body "$PR_BODY"
+                fi
+              else
+                exit "$PUSH_RC"
               fi
-              exit 1
             fi
           else
             echo "No bounded README auto-section changes needed."

@@ -44,7 +44,40 @@ jobs:
               return;
             }
 
-            // Allow automated bot governance PRs (Template Auto-Merge / Provisioner)
+            // 0. First-class verified dependabot[bot] policy (actor == dependabot[bot] / user ID 49699333)
+            const prLogin = String(pr.user?.login || "").toLowerCase();
+            const isVerifiedDependabot =
+              (prLogin === "dependabot[bot]" || String(context.actor || "").toLowerCase() === "dependabot[bot]") &&
+              (Number(pr.user?.id) === 49699333 || pr.user?.type === "Bot");
+            if (isVerifiedDependabot) {
+              const depManifestRe = /^(?:.+\/)?(?:package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json|go\.mod|go\.sum|composer\.json|composer\.lock|requirements(?:[-_.a-zA-Z0-9]+)?\.txt|pyproject\.toml|poetry\.lock|Pipfile(?:\.lock)?|uv\.lock|Cargo\.toml|Cargo\.lock|Gemfile(?:\.lock)?|foundry\.toml|remappings\.txt|\.gitmodules|Dockerfile(?:[-_.a-zA-Z0-9]+)?|docker-compose(?:[-_.a-zA-Z0-9]+)?\.ya?ml)$|^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/;
+              const depFiles = await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                per_page: 100,
+              });
+              const depNames = depFiles.map(f => String(f.filename || "").replace(/\\/g, "/"));
+              const disallowed = depNames.filter(p => p.split("/").includes("..") || !depManifestRe.test(p));
+              if (depNames.length === 0 || disallowed.length > 0) {
+                core.setFailed(
+                  `Verified dependabot[bot] exemption rejected: touched non-manifest file(s): ${disallowed.join(", ") || "(none)"}`
+                );
+                return;
+              }
+              const repoToken = String(context.repo.repo || "REPO").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+              core.info(
+                `Verified dependabot[bot] PR (ID ${pr.user?.id}) touching strictly dependency manifests/lockfiles (${depNames.length} file(s)): exempt from human Citizen-ID/checkbox format checks; security-gate, stack tests, TH-05 stage targeting & human review remain enforced.`
+              );
+              core.setOutput("is_hub_tracked", "false");
+              core.setOutput("task_uid", `MR-MAINT-DEPS-${repoToken || "REPO"}`);
+              core.setOutput("citizen_id", "");
+              core.setOutput("linked_issue_number", "");
+              core.setOutput("linked_issue_repo", "");
+              return;
+            }
+
+            // Allow automated governance bot PRs (Template Auto-Merge / Provisioner / Auto-Doc-Sync)
             const isBot = pr.user.type === "Bot" || (pr.labels || []).some(l => l.name === "automation:auto-merge");
             if (isBot) {
               core.info("Governance automation PR detected — bypassing contributor identity gate.");

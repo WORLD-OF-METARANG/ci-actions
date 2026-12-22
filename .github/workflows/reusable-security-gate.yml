@@ -30,6 +30,7 @@ jobs:
       is_python: ${{ steps.stack.outputs.is_python }}
       primary_stack: ${{ steps.stack.outputs.primary_stack }}
       is_docs_only: ${{ steps.docs_filter.outputs.is_docs_only }}
+      is_canonical_caller_sync: ${{ steps.canonical_caller.outputs.is_canonical_caller_sync }}
     steps:
       - name: Checkout target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,6 +108,27 @@ jobs:
               fh.write(f"is_docs_only={'true' if is_docs_only else 'false'}\n")
           print(f"security-gate event={event_name} is_docs_only={is_docs_only}")
           PY
+      - name: Verify Exact-Hash Canonical metarang-core.yml Caller Sync
+        id: canonical_caller
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            VERIFIER="_ci_actions/scripts/verify_canonical_caller_sync.py"
+            if [ -f "scripts/verify_canonical_caller_sync.py" ]; then
+              VERIFIER="scripts/verify_canonical_caller_sync.py"
+            fi
+            python3 "$VERIFIER" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --repo-root . \
+              --canonical "_ci_actions/.github/workflows/metarang-core.yml"
+          else
+            echo "is_canonical_caller_sync=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Detect Project Stack
         id: stack
         uses: ./_ci_actions/actions/detect-stack
@@ -131,7 +153,7 @@ jobs:
 
   scan-sast:
     needs: detect-stack
-    if: needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository (full history for PR diff audit)
@@ -151,7 +173,7 @@ jobs:
 
   scan-deps:
     needs: detect-stack
-    if: needs.detect-stack.outputs.is_docs_only != 'true'
+    if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository
@@ -167,7 +189,7 @@ jobs:
 
   stack-security:
     needs: detect-stack
-    if: needs.detect-stack.outputs.is_docs_only != 'true' && (needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true')
+    if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true' && (needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout target repository
@@ -203,7 +225,7 @@ jobs:
 
   ai-redteam:
     needs: detect-stack
-    if: inputs.enable_redteam == true && github.event_name == 'pull_request'
+    if: inputs.enable_redteam == true && github.event_name == 'pull_request' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Check Gemini API Key availability
@@ -246,6 +268,7 @@ jobs:
         shell: bash
         env:
           IS_DOCS_ONLY: ${{ needs.detect-stack.outputs.is_docs_only }}
+          IS_CANONICAL_CALLER_SYNC: ${{ needs.detect-stack.outputs.is_canonical_caller_sync }}
           DETECT_STACK_RES: ${{ needs.detect-stack.result }}
           SCAN_SECRETS_RES: ${{ needs.scan-secrets.result }}
           SCAN_SAST_RES: ${{ needs.scan-sast.result }}
@@ -253,13 +276,14 @@ jobs:
           STACK_SECURITY_RES: ${{ needs.stack-security.result }}
           AI_REDTEAM_RES: ${{ needs.ai-redteam.result }}
         run: |
-          echo "is_docs_only   : $IS_DOCS_ONLY"
-          echo "detect-stack   : $DETECT_STACK_RES"
-          echo "scan-secrets   : $SCAN_SECRETS_RES"
-          echo "scan-sast      : $SCAN_SAST_RES"
-          echo "scan-deps      : $SCAN_DEPS_RES"
-          echo "stack-security : $STACK_SECURITY_RES"
-          echo "ai-redteam     : $AI_REDTEAM_RES"
+          echo "is_docs_only             : $IS_DOCS_ONLY"
+          echo "is_canonical_caller_sync : $IS_CANONICAL_CALLER_SYNC"
+          echo "detect-stack             : $DETECT_STACK_RES"
+          echo "scan-secrets             : $SCAN_SECRETS_RES"
+          echo "scan-sast                : $SCAN_SAST_RES"
+          echo "scan-deps                : $SCAN_DEPS_RES"
+          echo "stack-security           : $STACK_SECURITY_RES"
+          echo "ai-redteam               : $AI_REDTEAM_RES"
 
           for res in "$DETECT_STACK_RES" "$SCAN_SECRETS_RES"; do
             if [ "$res" != "success" ]; then
@@ -268,10 +292,10 @@ jobs:
             fi
           done
 
-          if [ "$IS_DOCS_ONLY" = "true" ]; then
-            for doc_skip_res in "$SCAN_SAST_RES" "$SCAN_DEPS_RES"; do
-              if [ "$doc_skip_res" != "success" ] && [ "$doc_skip_res" != "skipped" ]; then
-                echo "::error::Security scan failed on docs-only PR ($doc_skip_res). Merge is blocked."
+          if [ "$IS_DOCS_ONLY" = "true" ] || [ "$IS_CANONICAL_CALLER_SYNC" = "true" ]; then
+            for scoped_skip_res in "$SCAN_SAST_RES" "$SCAN_DEPS_RES"; do
+              if [ "$scoped_skip_res" != "success" ] && [ "$scoped_skip_res" != "skipped" ]; then
+                echo "::error::Security scan failed on docs-only/canonical-caller-sync PR ($scoped_skip_res). Merge is blocked."
                 exit 1
               fi
             done
