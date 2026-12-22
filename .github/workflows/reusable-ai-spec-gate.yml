@@ -26,6 +26,10 @@ on:
     secrets:
       GEMINI_API_KEY:
         required: false
+      GEMINI_API_KEY_POOL:
+        required: false
+      GEMINI_API_KEY_FALLBACK:
+        required: false
 
 jobs:
   gemini-spec-hard-gate:
@@ -35,10 +39,35 @@ jobs:
       pull-requests: write
       issues: read
     steps:
+      - name: Checkout ci-actions engine
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+
+      - name: Checkout target PR head
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: _target_repo
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        if: github.event_name == 'pull_request'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
       - name: Evaluate PR Diff Against Linked Issue Mandatory Spec (Hard Gate)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_POOL: ${{ secrets.GEMINI_API_KEY_POOL }}
+          GEMINI_API_KEY_FALLBACK: ${{ secrets.GEMINI_API_KEY_FALLBACK }}
+          GEMINI_PRIMARY_MODEL: "gemini-3.8-flash"
           IS_HUB_TRACKED: ${{ inputs.is_hub_tracked }}
           LINKED_ISSUE: ${{ inputs.linked_issue_number }}
           LINKED_ISSUE_REPO: ${{ inputs.linked_issue_repo }}
@@ -46,20 +75,67 @@ jobs:
           CITIZEN_ID: ${{ inputs.citizen_id }}
         with:
           script: |
+            const fs = require("fs");
+            const { execFileSync } = require("child_process");
             const pr = context.payload.pull_request;
             if (!pr) return;
 
-            // Skip automation/bot PRs
+            // Skip ONLY verified bot PRs or trusted Governance App auto-merge PRs (closes GAP-GOV-004 label spoof)
             const labels = (pr.labels || []).map(l => l.name);
-            if (pr.user.type === "Bot" || labels.includes("automation:auto-merge")) {
-              core.info("Automation PR — skipping Gemini Spec Gate.");
+            const authorLogin = String(pr.user?.login || "").toLowerCase();
+            const TRUSTED_AUTOMERGE_ACTORS = new Set([
+              "world-of-metarang-governance-app[bot]",
+              "github-actions[bot]",
+            ]);
+            const isVerifiedBot =
+              pr.user?.type === "Bot" ||
+              (labels.includes("automation:auto-merge") && TRUSTED_AUTOMERGE_ACTORS.has(authorLogin));
+            if (isVerifiedBot) {
+              core.info("Verified automation/bot PR — skipping Gemini Spec Gate.");
               return;
             }
 
             // Emergency Architect Override (audited in PR comment)
             const hasOverride = labels.includes("override:architect");
 
-            if (!process.env.GEMINI_API_KEY) {
+            // Parse single + comma/whitespace-separated key pool (accepts AQ.* and AIza* with zero prefix lock)
+            const parseKeyPool = (...rawValues) => {
+              const seen = new Set();
+              const parsed = [];
+              for (const raw of rawValues) {
+                for (const part of String(raw || "").split(/[\s,;]+/)) {
+                  const trimmed = part.trim();
+                  if (trimmed && !seen.has(trimmed)) {
+                    seen.add(trimmed);
+                    parsed.push(trimmed);
+                  }
+                }
+              }
+              return parsed;
+            };
+            const maskKeyFingerprint = (k) => {
+              const s = String(k || "");
+              if (s.length <= 8) return "***";
+              const prefix = s.startsWith("AQ.") ? "AQ." : s.slice(0, 4);
+              return `${prefix}...${s.slice(-4)}`;
+            };
+            const rawPoolKeys = parseKeyPool(
+              process.env.GEMINI_API_KEY_POOL,
+              process.env.GEMINI_API_KEY,
+              process.env.GEMINI_API_KEY_FALLBACK
+            );
+            // Deterministic shard indexing spreads concurrent PRs across GCP projects while cascading through all keys
+            const shardSeed = `${context.repo.repo}:${pr.number}`;
+            let shardHash = 0;
+            for (let i = 0; i < shardSeed.length; i++) {
+              shardHash = ((shardHash * 31) + shardSeed.charCodeAt(i)) >>> 0;
+            }
+            const shardOffset = rawPoolKeys.length > 0 ? (shardHash % rawPoolKeys.length) : 0;
+            const candidateKeys = rawPoolKeys.length > 0
+              ? [...rawPoolKeys.slice(shardOffset), ...rawPoolKeys.slice(0, shardOffset)]
+              : [];
+
+            if (candidateKeys.length === 0) {
               if (pr.head && pr.head.repo && pr.head.repo.fork) {
                 const msg = "Fork PR detected: GitHub suppresses secrets on untrusted fork pull_request events. Deterministic Zero-Override security gates remain active; Gemini AI Spec Gate deferred.";
                 core.notice(msg);
@@ -69,9 +145,10 @@ jobs:
                   .write();
                 return;
               }
-              core.setFailed("Missing Organization Secret: GEMINI_API_KEY");
+              core.setFailed("Missing Organization Secret: GEMINI_API_KEY / GEMINI_API_KEY_POOL");
               return;
             }
+            core.info(`Loaded ${candidateKeys.length} deduplicated Gemini key(s); deterministic shard offset=${shardOffset} (primary=${maskKeyFingerprint(candidateKeys[0])}).`);
 
             let issueText = "No linked issue provided; verify code quality, security, and PR description consistency.";
             const issueRegex = /(?:Closes|Fixes|Resolves)\s+\[?(?:(?:WORLD-OF-METARANG\/)?([a-z0-9._-]+))?#(\d+)\]?(?:\([^)]*\))?/gi;
@@ -186,59 +263,135 @@ jobs:
             --- PR DIFF ---
             ${diffSummary}`;
 
-            const candidateModels = [...new Set(["gemini-3.8-flash", "gemini-3.5-flash-lite"])];
+            const primaryModel = String(process.env.GEMINI_PRIMARY_MODEL || "gemini-3.8-flash").trim() || "gemini-3.8-flash";
+            const candidateModels = [...new Set([primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite"])];
             const transientStatuses = new Set([429, 500, 502, 503, 504]);
             const backoffDelaysMs = [5000, 15000, 30000];
-            const maxAttempts = backoffDelaysMs.length;
             let resp = null;
             let usedModel = candidateModels[0];
             let lastErr = "";
-            for (const model of candidateModels) {
-              for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-                usedModel = model;
-                try {
-                  resp = await fetch(
-                    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`,
-                    {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      signal: AbortSignal.timeout(60000),
-                      body: JSON.stringify({
-                        contents: [{ parts: [{ text: prompt }] }],
-                        generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
-                      })
+            let totalAttempts = 0;
+            let quotaExhaustedAttempts = 0;
+            let nonQuotaErrorSeen = false;
+
+            const isVerifiedQuota429 = (status, bodyText) => {
+              if (status !== 429) return false;
+              const low = String(bodyText || "").toLowerCase();
+              return low.includes("resource_exhausted") || low.includes("exceeded your current quota") || low.includes("quota");
+            };
+
+            for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
+              const apiKey = candidateKeys[keyIdx];
+              const keyLabel = `key#${keyIdx + 1}(${maskKeyFingerprint(apiKey)})`;
+              for (const model of candidateModels) {
+                for (let attempt = 1; attempt <= backoffDelaysMs.length; attempt++) {
+                  usedModel = model;
+                  totalAttempts += 1;
+                  try {
+                    resp = await fetch(
+                      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+                      {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                          "x-goog-api-key": apiKey,
+                        },
+                        signal: AbortSignal.timeout(60000),
+                        body: JSON.stringify({
+                          contents: [{ parts: [{ text: prompt }] }],
+                          generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
+                        })
+                      }
+                    );
+                    if (resp.ok) break;
+                    const errBody = await resp.text();
+                    lastErr = `(${keyLabel}/${model} HTTP ${resp.status}): ${errBody.slice(0, 300)}`;
+                    if (isVerifiedQuota429(resp.status, errBody)) {
+                      quotaExhaustedAttempts += 1;
+                      core.warning(`Gemini quota 429 (${keyLabel}/${model}) — failing over across cascade.`);
+                      break;
                     }
-                  );
-                  if (resp.ok) break;
-                  lastErr = `(${model} HTTP ${resp.status}): ${(await resp.text()).slice(0, 300)}`;
-                  if (!transientStatuses.has(resp.status)) {
-                    core.warning(`Gemini non-retryable error ${lastErr}`);
-                    break;
+                    nonQuotaErrorSeen = true;
+                    if (!transientStatuses.has(resp.status)) {
+                      core.warning(`Gemini non-retryable error ${lastErr}`);
+                      break;
+                    }
+                    const delayMs = backoffDelaysMs[attempt - 1];
+                    core.warning(`Gemini transient error attempt ${attempt}/${backoffDelaysMs.length} ${lastErr} — retrying after ${delayMs}ms`);
+                    await new Promise(r => setTimeout(r, delayMs));
+                  } catch (e) {
+                    nonQuotaErrorSeen = true;
+                    lastErr = `(${keyLabel}/${model} network): ${e.message}`;
+                    const delayMs = backoffDelaysMs[attempt - 1];
+                    core.warning(`Gemini network error attempt ${attempt}/${backoffDelaysMs.length} ${lastErr} — retrying after ${delayMs}ms`);
+                    await new Promise(r => setTimeout(r, delayMs));
                   }
-                  const delayMs = backoffDelaysMs[attempt - 1];
-                  core.warning(`Gemini transient error attempt ${attempt}/${maxAttempts} ${lastErr} — retrying after ${delayMs}ms`);
-                  await new Promise(r => setTimeout(r, delayMs));
-                } catch (e) {
-                  lastErr = `(${model} network): ${e.message}`;
-                  const delayMs = backoffDelaysMs[attempt - 1];
-                  core.warning(`Gemini network error attempt ${attempt}/${maxAttempts} ${lastErr} — retrying after ${delayMs}ms`);
-                  await new Promise(r => setTimeout(r, delayMs));
                 }
+                if (resp && resp.ok) break;
               }
               if (resp && resp.ok) break;
             }
-            if (!resp || !resp.ok) {
+
+            let review = null;
+            let usedQuotaFallback = false;
+            if (resp && resp.ok) {
+              core.info(`Gemini AI Spec Gate succeeded with model: ${usedModel}`);
+              const data = await resp.json();
+              const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+              review = JSON.parse(rawJson);
+            } else if (totalAttempts > 0 && quotaExhaustedAttempts === totalAttempts && !nonQuotaErrorSeen) {
+              usedQuotaFallback = true;
+              core.warning(
+                `All Gemini model/key tiers (${candidateModels.join(" -> ")}) returned verified HTTP 429 RESOURCE_EXHAUSTED. ` +
+                "Executing deterministic local AST/schema/test-coverage spec-gate evaluator ([QUOTA-EXHAUSTED-DETERMINISTIC-SPEC-AUDIT])."
+              );
+              const auditorPath = fs.existsSync("_ci_actions/scripts/deterministic_spec_auditor.py")
+                ? "_ci_actions/scripts/deterministic_spec_auditor.py"
+                : "_target_repo/scripts/deterministic_spec_auditor.py";
+              fs.writeFileSync("spec-audit-input.json", JSON.stringify({
+                repo: context.repo.repo,
+                pr_title: pr.title || "",
+                pr_body: pr.body || "",
+                pr_head_ref: pr.head?.ref || "",
+                head_sha: String(pr.head?.sha || context.sha || ""),
+                task_uid: process.env.TASK_UID || "",
+                citizen_id: process.env.CITIZEN_ID || "",
+                issue_text: issueText,
+                repo_root: "_target_repo",
+                files: files.map(f => ({
+                  filename: f.filename,
+                  status: f.status,
+                  additions: f.additions,
+                  deletions: f.deletions,
+                  patch: f.patch || "",
+                })),
+              }, null, 2));
+              try {
+                execFileSync("python3", [auditorPath], {
+                  env: {
+                    ...process.env,
+                    SPEC_AUDIT_INPUT_JSON: "spec-audit-input.json",
+                    SPEC_AUDIT_OUTPUT_JSON: "spec-audit-output.json",
+                  },
+                  stdio: "inherit",
+                });
+              } catch (auditErr) {
+                core.warning(`Deterministic spec auditor reported blocking findings: ${auditErr.message}`);
+              }
+              if (!fs.existsSync("spec-audit-output.json")) {
+                core.setFailed(`Deterministic quota-exhausted spec auditor failed to emit spec-audit-output.json (last Gemini error: ${lastErr})`);
+                return;
+              }
+              review = JSON.parse(fs.readFileSync("spec-audit-output.json", "utf8"));
+            } else {
               core.setFailed(`Gemini API Error after retries/fallback: ${lastErr}`);
               return;
             }
-            core.info(`Gemini AI Spec Gate succeeded with model: ${usedModel}`);
-
-            const data = await resp.json();
-            const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-            const review = JSON.parse(rawJson);
 
             const headSha = String(pr.head?.sha || context.sha || "");
-            const badge = review.passed_mandatory_gate ? "✅ PASS" : (hasOverride ? "⚠️ ARCHITECT OVERRIDE" : "⛔ BLOCKED (HARD GATE)");
+            const badge = review.passed_mandatory_gate
+              ? (usedQuotaFallback ? "✅ PASS [QUOTA-EXHAUSTED-DETERMINISTIC-SPEC-AUDIT]" : "✅ PASS")
+              : (hasOverride ? "⚠️ ARCHITECT OVERRIDE" : "⛔ BLOCKED (HARD GATE)");
             const reportMd = [
               `<!-- METARANG-AI-REVIEW ${JSON.stringify({
                 task_uid: process.env.TASK_UID,
@@ -247,7 +400,8 @@ jobs:
                 passed: Boolean(review.passed_mandatory_gate),
                 quality_score_0_100: review.quality_score_0_100,
                 kpi_docs_0_100: review.kpi_docs_0_100,
-                override: hasOverride
+                override: hasOverride,
+                audit_mode: usedQuotaFallback ? "QUOTA-EXHAUSTED-DETERMINISTIC-SPEC-AUDIT" : `LLM:${usedModel}`,
               })} -->`,
               `### 🤖 گزارش گیت هوشمند انطباق تسک — Gemini AI Spec Gate (${badge})`,
               "",
@@ -281,9 +435,9 @@ jobs:
 
             if (!review.passed_mandatory_gate && !hasOverride) {
               const isStageCheckpoint = Boolean(pr.draft) && (pr.labels || []).some(l => (l.name || "").toLowerCase() === "review:stage");
-                if (isStageCheckpoint) {
-                  core.notice("Stage Checkpoint Review (review:stage on Draft PR) posted successfully without blocking intermediate development.");
-                } else {
-                  core.setFailed("Gemini AI Spec Hard Gate blocked merge: mandatory task requirements are incomplete.");
-                }
+              if (isStageCheckpoint) {
+                core.notice("Stage Checkpoint Review (review:stage on Draft PR) posted successfully without blocking intermediate development.");
+              } else {
+                core.setFailed("Gemini AI Spec Hard Gate blocked merge: mandatory task requirements are incomplete.");
+              }
             }

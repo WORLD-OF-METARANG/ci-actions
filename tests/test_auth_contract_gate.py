@@ -381,12 +381,13 @@ def test_aud05_enforces_stage_ci_and_k6_evidence_on_promotions():
     assert res_403["verdict"] == "VETO"
     assert "AUD-05" in next(v for v in res_403["votes"] if v["arbiter"] == "arbiter:audit-engine")["rule_codes"]
 
-    # Valid Stage CI + passing k6 evidence with matching SHA -> APPROVE
+    # Valid Stage CI + passing k6 evidence with matching SHA & workflow_run_id -> APPROVE
     good_evidence = json.dumps({
         "thresholds_passed": True,
         "unexpected_403": 0,
         "unexpected_5xx": 0,
         "staging_sha": staging_sha,
+        "workflow_run_id": 510900001,
     })
     res_ok = aqg.evaluate_arbitration_quorum({
         **base_promo,
