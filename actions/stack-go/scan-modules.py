@@ -2,7 +2,10 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+
+SAFE_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 
 
 def workspace_members():
@@ -18,15 +21,15 @@ def changed_go_files():
     if os.environ.get("GOSEC_PR_DIFF_ONLY", "").strip().lower() != "true":
         return None
     base_ref = os.environ.get("GITHUB_BASE_REF", "").strip()
-    if not base_ref:
+    if not base_ref or not SAFE_BRANCH_RE.fullmatch(base_ref) or ".." in base_ref:
         return None
     try:
-        subprocess.check_output(["git", "fetch", "--no-tags", "--depth=1", "origin", base_ref], stderr=subprocess.DEVNULL)
+        subprocess.check_output(["git", "fetch", "--no-tags", "--depth=1", "origin", "--", base_ref], stderr=subprocess.DEVNULL)
     except subprocess.CalledProcessError:
         pass
     for diff_range in (f"origin/{base_ref}...HEAD", f"origin/{base_ref}..HEAD", "HEAD~1..HEAD"):
         try:
-            out = subprocess.check_output(["git", "diff", "--name-only", diff_range], text=True, stderr=subprocess.DEVNULL)
+            out = subprocess.check_output(["git", "diff", "--name-only", diff_range, "--"], text=True, stderr=subprocess.DEVNULL)
             return {str(Path(f.strip()).resolve()) for f in out.splitlines() if f.strip().endswith(".go")}
         except subprocess.CalledProcessError:
             continue
