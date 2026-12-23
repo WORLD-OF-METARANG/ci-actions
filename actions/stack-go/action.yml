@@ -69,6 +69,7 @@ runs:
       continue-on-error: true
       env:
         MODULES_JSON: ${{ steps.discover.outputs.modules_json }}
+        GOSEC_PR_DIFF_ONLY: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
       run: |
         export GOTOOLCHAIN=auto
         GOWORK=off GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@latest
