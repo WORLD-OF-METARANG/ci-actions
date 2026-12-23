@@ -97,6 +97,25 @@ else:  # pragma: no cover
     build_data_impact_manifest = None  # type: ignore[assignment]
     render_data_impact_markdown = None  # type: ignore[assignment]
 
+_SIBLING_AUTON_DOMAIN_PATH = pathlib.Path(__file__).resolve().parent / "autonomy_domain_guard.py"
+_SIBLING_AUTON_LIFECYCLE_PATH = pathlib.Path(__file__).resolve().parent / "autonomy_lifecycle_gate.py"
+if _SIBLING_AUTON_DOMAIN_PATH.is_file() and _SIBLING_AUTON_LIFECYCLE_PATH.is_file():
+    _ad_spec = importlib.util.spec_from_file_location("autonomy_domain_guard", _SIBLING_AUTON_DOMAIN_PATH)
+    _ad_mod = importlib.util.module_from_spec(_ad_spec)  # type: ignore[arg-type]
+    assert _ad_spec and _ad_spec.loader
+    _ad_spec.loader.exec_module(_ad_mod)
+    is_verified_bot_1001 = _ad_mod.is_verified_bot_1001
+    evaluate_autonomy_domain_guard = _ad_mod.evaluate_autonomy_domain_guard
+    _al_spec = importlib.util.spec_from_file_location("autonomy_lifecycle_gate", _SIBLING_AUTON_LIFECYCLE_PATH)
+    _al_mod = importlib.util.module_from_spec(_al_spec)  # type: ignore[arg-type]
+    assert _al_spec and _al_spec.loader
+    _al_spec.loader.exec_module(_al_mod)
+    evaluate_autonomy_lifecycle_gate = _al_mod.evaluate_autonomy_lifecycle_gate
+else:  # pragma: no cover
+    is_verified_bot_1001 = None  # type: ignore[assignment]
+    evaluate_autonomy_domain_guard = None  # type: ignore[assignment]
+    evaluate_autonomy_lifecycle_gate = None  # type: ignore[assignment]
+
 ARBITER_IDS = (
     "arbiter:task-hub",
     "arbiter:ci-actions",
@@ -770,6 +789,9 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "automation:auto-merge" in pr_labels
         and pr_author.strip().lower() in TRUSTED_AUTOMERGE_ACTORS
     )
+    is_bot_1001 = bool(
+        is_verified_bot_1001 is not None and is_verified_bot_1001(pr_author, pr_author_type)
+    )
     is_bot = bool(
         is_dependabot
         or is_trusted_automerge
@@ -777,6 +799,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         or pr_author.strip().lower() in TRUSTED_AUTOMERGE_ACTORS
         or (bool(context.get("is_bot", False)) and not pr_author_type and (not pr_author or pr_author.strip().lower().endswith("[bot]")))
     )
+    is_exempt_bot = bool(is_bot and not is_bot_1001)
     concurrent_overlaps: list[dict[str, Any]] = list(context.get("concurrent_overlaps") or [])
     base_doc_revs: dict[str, str] = dict(context.get("base_doc_revs") or {})
     head_doc_revs: dict[str, str] = dict(context.get("head_doc_revs") or {})
@@ -815,7 +838,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
     # 1. arbiter:task-hub (with TH-01 Dependabot auto-bind, TH-04 Priority-Lease & TH-05 Stage-First Routing)
     th_findings: list[str] = []
     th_rule_codes: list[str] = []
-    if not is_bot and not is_dependabot:
+    if not is_exempt_bot and not is_dependabot:
         uid_match = re.search(r"\*?\*?Task-UIDs?:?\*?\*?:?\s*([^\n\r]+)", pr_body, re.IGNORECASE)
         uids = TASK_UID_RE.findall(uid_match.group(1)) if uid_match else []
         if not uids:
@@ -917,6 +940,26 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             th_rule_codes.append("DATA-04")
             th_findings.append("DATA-04 (GOV-DATA-14): Missing deterministic METARANG-DATA-IMPACT-MANIFEST for data/schema changes.")
 
+    auton_domain: dict[str, Any] = {}
+    if evaluate_autonomy_domain_guard is not None:
+        auton_domain = evaluate_autonomy_domain_guard(context)
+        for fmsg in auton_domain.get("findings") or []:
+            if fmsg.startswith("AUTON-03"):
+                th_rule_codes.append("AUTON-03")
+                th_findings.append(fmsg)
+
+    auton_lifecycle: dict[str, Any] = {}
+    if evaluate_autonomy_lifecycle_gate is not None:
+        auton_lifecycle = evaluate_autonomy_lifecycle_gate({
+            **context,
+            "is_bot_1001": is_bot_1001,
+            "is_bugfix_pr": is_bugfix_pr,
+            "pr_comments": pr_comments,
+        })
+        for fmsg in auton_lifecycle.get("findings") or []:
+            th_rule_codes.append("AUTON-06")
+            th_findings.append(fmsg)
+
     th_pass_notes: list[str] = []
     if auto_bound_maint_uid:
         th_pass_notes.append(f"Auto-bound Dependabot PR to maintenance tracker `{auto_bound_maint_uid}`.")
@@ -934,7 +977,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "reasons": th_findings or th_pass_notes,
     })
 
-    # 2. arbiter:ci-actions (includes CI-05 Auth Contract Gate, GOV-PRIV-13 & GOV-DATA-14)
+    # 2. arbiter:ci-actions (includes CI-05 Auth Contract Gate, GOV-PRIV-13, GOV-DATA-14 & GOV-AUTONOMY-15)
     ci_findings: list[str] = []
     ci_rule_codes: list[str] = []
     for f in files:
@@ -979,12 +1022,20 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             ci_rule_codes.append(dv["rule_code"])
             ci_findings.append(f"{dv['rule_code']} (GOV-DATA-14): `{dv['file']}:{dv['line']}` — {dv['message']}")
 
+    for fmsg in auton_domain.get("findings") or []:
+        if fmsg.startswith("AUTON-01"):
+            ci_rule_codes.append("AUTON-01")
+            ci_findings.append(fmsg)
+        elif fmsg.startswith("AUTON-02"):
+            ci_rule_codes.append("AUTON-02")
+            ci_findings.append(fmsg)
+
     votes.append({
         "arbiter": "arbiter:ci-actions",
-        "domain": "Workflow Integrity, SHA Pinning, Zero-Override, Auth Contracts (CI-05), GOV-PRIV-13 & GOV-DATA-14",
+        "domain": "Workflow Integrity, SHA Pinning, Zero-Override, Auth Contracts (CI-05), GOV-PRIV-13, GOV-DATA-14 & GOV-AUTONOMY-15",
         "vote": "VETO" if ci_findings else "APPROVE",
         "rule_codes": sorted(set(ci_rule_codes)) if ci_findings else ["CI-PASS"],
-        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, CI-05 auth contracts, GOV-PRIV-13, and GOV-DATA-14 verified."],
+        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, CI-05 auth contracts, GOV-PRIV-13, GOV-DATA-14, and GOV-AUTONOMY-15 verified."],
     })
 
     # Pre-compute touched test files for both CG-ALGO-01 and AUD-04
@@ -1122,7 +1173,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             audit_rule_codes.append("AUD-03")
             audit_findings.append(f"Committed compiled artifact detected: `{fname}`.")
 
-    if not is_bot and is_bugfix_pr and modified_runtime_files and not touched_test_files:
+    if not is_exempt_bot and is_bugfix_pr and modified_runtime_files and not touched_test_files:
         audit_rule_codes.append("AUD-04")
         audit_findings.append(
             "Bugfix PR modifies runtime code "
