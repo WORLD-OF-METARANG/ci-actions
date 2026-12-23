@@ -117,11 +117,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
-            VERIFIER="_ci_actions/scripts/verify_canonical_caller_sync.py"
-            if [ -f "scripts/verify_canonical_caller_sync.py" ]; then
-              VERIFIER="scripts/verify_canonical_caller_sync.py"
-            fi
-            python3 "$VERIFIER" \
+            python3 "_ci_actions/scripts/verify_canonical_caller_sync.py" \
               --base-sha "$BASE_SHA" \
               --head-sha "$HEAD_SHA" \
               --repo-root . \
@@ -158,15 +154,39 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
         run: |
-          GATE="_ci_actions/scripts/privilege_escalation_gate.py"
-          if [ -f "scripts/privilege_escalation_gate.py" ]; then
-            GATE="scripts/privilege_escalation_gate.py"
-          fi
           BOT_FLAG=""
           if [ "$PR_AUTHOR_TYPE" = "Bot" ]; then
             BOT_FLAG="--is-bot"
           fi
-          python3 "$GATE" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" $BOT_FLAG
+          python3 "_ci_actions/scripts/privilege_escalation_gate.py" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" $BOT_FLAG
+      - name: Run GOV-DATA-14 Data Sovereignty Gate & Impact Manifest
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - "$BASE_SHA" "$HEAD_SHA" <<'PY'
+          import json, subprocess, sys
+          base_sha, head_sha = sys.argv[1], sys.argv[2]
+          names = subprocess.check_output(["git", "diff", "--name-only", f"{base_sha}...{head_sha}"], text=True).splitlines()
+          files = [{"filename": n, "patch": subprocess.check_output(["git", "diff", f"{base_sha}...{head_sha}", "--", n], text=True)} for n in names if n.strip()]
+          open("/tmp/pr-files-data14.json", "w", encoding="utf-8").write(json.dumps(files))
+          PY
+          python3 "_ci_actions/scripts/data_impact_manifest.py" --files-json /tmp/pr-files-data14.json --out-md /tmp/data14-manifest.md
+          if grep -q "Data / Schema Files | \`" /tmp/data14-manifest.md; then
+            cat /tmp/data14-manifest.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python3 "_ci_actions/scripts/data_sovereignty_gate.py" --files-json /tmp/pr-files-data14.json --head-sha "$HEAD_SHA" --out-json /tmp/data14-result.json || {
+            python3 - <<'PY'
+          import json, sys
+          r = json.load(open("/tmp/data14-result.json", encoding="utf-8"))
+          if any(c in ("DATA-01", "DATA-02") for c in r.get("veto_codes", [])):
+              print("::error::GOV-DATA-14 HARD VETO (DATA-01/DATA-02) detected.")
+              sys.exit(1)
+          print("::warning::GOV-DATA-14 DATA-03 requires personal architect review on governance-arbitration-quorum.")
+          PY
+          }
 
   scan-sast:
     needs: detect-stack
@@ -249,15 +269,25 @@ jobs:
         id: check_key
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_POOL: ${{ secrets.GEMINI_API_KEY_POOL }}
         run: |
-          if [ -n "$GEMINI_API_KEY" ]; then
+          if [ -n "$GEMINI_API_KEY" ] || [ -n "$GEMINI_API_KEY_POOL" ]; then
             echo "has_key=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_key=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Checkout target repository
+      - name: Checkout target repository (full history for merge-base diff)
         if: steps.check_key.outputs.has_key == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fetch PR base branch for non-empty merge-base diff
+        if: steps.check_key.outputs.has_key == 'true'
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
       - name: Checkout ci-actions engine
         if: steps.check_key.outputs.has_key == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,7 +299,13 @@ jobs:
         if: steps.check_key.outputs.has_key == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_POOL: ${{ secrets.GEMINI_API_KEY_POOL }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         uses: ./_ci_actions/actions/agent-redteam
         with:
           gate_engine_path: _ci_actions

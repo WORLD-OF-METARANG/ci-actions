@@ -104,11 +104,7 @@ jobs:
           GH_TOKEN: ${{ steps.app_token.outputs.token || secrets.GOVERNANCE_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          SYNC_SCRIPT="_ci_actions/scripts/post_merge_doc_sync.py"
-          if [ -f "scripts/post_merge_doc_sync.py" ]; then
-            SYNC_SCRIPT="scripts/post_merge_doc_sync.py"
-          fi
-          python3 "$SYNC_SCRIPT" --repo-root . --commit-sha "$GITHUB_SHA" --manifest-out /tmp/doc-sync-manifest.json
+          python3 "_ci_actions/scripts/post_merge_doc_sync.py" --repo-root . --commit-sha "$GITHUB_SHA" --manifest-out /tmp/doc-sync-manifest.json
           STAGE_PATHS=()
           for candidate in README.md profile/README.md docs/i18n; do
             if [ -e "$candidate" ]; then

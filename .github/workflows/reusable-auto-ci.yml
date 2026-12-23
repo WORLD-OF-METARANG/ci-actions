@@ -110,11 +110,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
-            VERIFIER="_ci_actions/scripts/verify_canonical_caller_sync.py"
-            if [ -f "scripts/verify_canonical_caller_sync.py" ]; then
-              VERIFIER="scripts/verify_canonical_caller_sync.py"
-            fi
-            python3 "$VERIFIER" \
+            python3 "_ci_actions/scripts/verify_canonical_caller_sync.py" \
               --base-sha "$BASE_SHA" \
               --head-sha "$HEAD_SHA" \
               --repo-root . \
@@ -149,11 +145,7 @@ jobs:
             git fetch origin "$BASE_BRANCH" --depth=1 || true
           fi
           BASE_REF="origin/${BASE_BRANCH:-main}"
-          VALIDATOR="_ci_actions/scripts/validate_docs_7lang_parity.py"
-          if [ -f "scripts/validate_docs_7lang_parity.py" ]; then
-            VALIDATOR="scripts/validate_docs_7lang_parity.py"
-          fi
-          python3 "$VALIDATOR" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --base-ref "$BASE_REF"
+          python3 "_ci_actions/scripts/validate_docs_7lang_parity.py" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --base-ref "$BASE_REF"
 
   ci-node:
     needs: detect-stack
