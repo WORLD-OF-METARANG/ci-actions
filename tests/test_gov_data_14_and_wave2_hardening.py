@@ -95,6 +95,8 @@ def test_redteam_header_isolation_and_deterministic_crosscheck():
     det = rta.collect_deterministic_findings(ROOT, injected_diff, ["migrations/x.sql"])
     merged = rta.merge_deterministic_findings({"findings": []}, det)
     assert any("DATA-01" in f["title"] for f in merged["findings"])
+    assert "gemini-3.5-flash-lite" in rta.DEFAULT_MODEL_CHAIN
+    assert hasattr(rta, "ModelUnavailableError")
 
 
 def test_workflows_remove_target_script_overrides_and_harden_ai_gates():
