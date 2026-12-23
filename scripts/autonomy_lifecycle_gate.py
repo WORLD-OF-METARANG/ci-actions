@@ -2,7 +2,9 @@
 """GOV-AUTONOMY-15 (AUTON-06) 3-part lifecycle transparency & infra-lock gate (<= 140 LOC)."""
 from __future__ import annotations
 
+import importlib.util
 import re
+from pathlib import Path
 from typing import Any
 
 BOT_1001_LOGIN = "metarang-bot-1001[bot]"
@@ -14,17 +16,19 @@ ARCHITECT_LOGIN = "hosseinqadiri"
 ARCHITECT_INFRA_DONE_TOKEN = "[ARCHITECT-INFRA-COMPLETED: HM-2000001]"
 
 BOT_REPLY_RE = re.compile(r"<!--\s*METARANG-BOT-REVIEW-REPLY:\s*(\d+)\s*-->", re.IGNORECASE)
-CLOSES_REF_RE = re.compile(
-    r"\b(?:Closes|Fixes|Resolves)\s+(?:WORLD-OF-METARANG/)?([a-z0-9._-]+)?#(\d+)\b",
-    re.IGNORECASE,
-)
+CLOSES_REF_RE = re.compile(r"\b(?:Closes|Fixes|Resolves)\s+(?:WORLD-OF-METARANG/)?([a-z0-9._-]+)?#(\d+)\b", re.IGNORECASE)
 
 
 def _is_human_actor(login: str, user_type: str = "") -> bool:
     low = str(login or "").strip().lower()
-    if not low or low.endswith("[bot]") or str(user_type or "").strip().lower() == "bot":
-        return False
-    return True
+    return bool(low) and not low.endswith("[bot]") and str(user_type or "").strip().lower() != "bot"
+
+
+def _promotion_gate():  # sibling module loaded by path (same pattern as arbitration_quorum_gate)
+    spec = importlib.util.spec_from_file_location("autonomy_promotion_gate", Path(__file__).with_name("autonomy_promotion_gate.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def compute_tier1_authorized_reviewers(
@@ -96,7 +100,6 @@ def evaluate_autonomy_lifecycle_gate(context: dict[str, Any]) -> dict[str, Any]:
     pr_body = str(context.get("pr_body") or "")
     rule_codes: list[str] = []
     findings: list[str] = []
-
     linked_issue = context.get("linked_issue") if isinstance(context.get("linked_issue"), dict) else None
     if is_bot_1001 and is_bugfix_pr and linked_issue is not None:
         issue_body = str(linked_issue.get("body") or "")
@@ -105,7 +108,6 @@ def evaluate_autonomy_lifecycle_gate(context: dict[str, Any]) -> dict[str, Any]:
         if not has_rca:
             rule_codes.append("AUTON-06")
             findings.append(f"AUTON-06 (RCA_DOSSIER_REQUIRED_BEFORE_PR): Linked bug/RCA issue #{linked_issue.get('number', '?')} is missing `{RCA_DOSSIER_MARKER}` prior to BOT-1001 PR.")
-
     if is_bot_1001 or bool(context.get("enforce_bot_reply_gate")):
         unanswered = find_unanswered_human_comments(
             list(context.get("pr_comments") or []),
@@ -129,4 +131,8 @@ def evaluate_autonomy_lifecycle_gate(context: dict[str, Any]) -> dict[str, Any]:
         if match.group(2) in locked_nums:
             rule_codes.append("AUTON-06")
             findings.append(f"AUTON-06 (INFRA_LOCK_REFS_ONLY): Issue #{match.group(2)} carries `{INFRA_LOCK_LABEL}`/`{INFRA_LOCK_MARKER}` and MUST use `Refs` (never `Closes`/`Fixes`/`Resolves`) until `{ARCHITECT_LOGIN}` posts `{ARCHITECT_INFRA_DONE_TOKEN}`.")
+    if is_bot_1001 and context.get("promotion_context"):  # staging -> main Stage-QA lifecycle (fail-closed)
+        promo = _promotion_gate().evaluate_promotion_lifecycle(context, find_unanswered_human_comments)
+        findings += promo["findings"]
+        rule_codes += ["AUTON-06"] * bool(promo["findings"])
     return {"rule_codes": sorted(set(rule_codes)), "findings": findings, "veto": bool(rule_codes)}

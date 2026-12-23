@@ -955,6 +955,8 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             "is_bot_1001": is_bot_1001,
             "is_bugfix_pr": is_bugfix_pr,
             "pr_comments": pr_comments,
+            "promotion_context": pr_base_ref.lower() == "main" and pr_head_ref.lower() == "staging",
+            "stage_head_sha": stage_head_sha or pr_head_sha,
         })
         for fmsg in auton_lifecycle.get("findings") or []:
             th_rule_codes.append("AUTON-06")
