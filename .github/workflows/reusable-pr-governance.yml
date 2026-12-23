@@ -77,10 +77,16 @@ jobs:
               return;
             }
 
-            // Allow automated governance bot PRs (Template Auto-Merge / Provisioner / Auto-Doc-Sync)
-            const isBot = pr.user.type === "Bot" || (pr.labels || []).some(l => l.name === "automation:auto-merge");
+            // Allow automated governance bot PRs ONLY for verified Bot actors or allowlisted governance bot logins
+            const TRUSTED_AUTOMERGE_ACTORS = new Set([
+              "world-of-metarang-governance-app[bot]",
+              "github-actions[bot]",
+            ]);
+            const isBot =
+              pr.user?.type === "Bot" ||
+              (TRUSTED_AUTOMERGE_ACTORS.has(prLogin) && (pr.labels || []).some(l => l.name === "automation:auto-merge"));
             if (isBot) {
-              core.info("Governance automation PR detected — bypassing contributor identity gate.");
+              core.info("Verified governance automation bot PR detected — bypassing contributor identity gate.");
               core.setOutput("is_hub_tracked", "false");
               return;
             }
@@ -95,11 +101,44 @@ jobs:
               errors.push("**عنوان PR نامعتبر است (Conventional Commits):** عنوان باید با یکی از پیشوندهای `feat:`, `fix:`, `docs:`, `refactor:`, `chore:` آغاز شود.");
             }
 
-            // 2. Mandatory Citizen-ID check (supports plain, bold **Citizen-ID:**, and backticks)
+            // 2. Mandatory Citizen-ID check + roster-backed anti-spoof ownership validation
             const cidMatch = body.match(/\*?\*?Citizen-ID:?\*?\*?:?\s*`?(HM-\d{4,10})`?/i);
             const citizenId = cidMatch ? cidMatch[1].toUpperCase() : "";
             if (!citizenId || citizenId === "HM-0000000") {
               errors.push("**شناسه شهروندی (`Citizen-ID`) الزامی است:** لطفاً شناسه معتبر خود (مثال: `HM-2000001`) را در فرم PR وارد کنید.");
+            } else {
+              try {
+                const rosterResp = await fetch(
+                  "https://raw.githubusercontent.com/WORLD-OF-METARANG/task-hub/main/schema/citizen-roster.json",
+                  { headers: { "User-Agent": "WORLD-OF-METARANG-Governance-Gate" } }
+                );
+                if (rosterResp.ok) {
+                  const roster = await rosterResp.json();
+                  const citizens = Array.isArray(roster?.citizens) ? roster.citizens : [];
+                  const byCid = citizens.find(c => String(c.citizen_id || "").toUpperCase() === citizenId);
+                  const byLogin = citizens.find(c => String(c.github_login || "").toLowerCase() === prLogin);
+                  if (byCid && byCid.anti_spoof_locked !== false && String(byCid.github_login || "").toLowerCase() !== prLogin) {
+                    errors.push(
+                      `**ID_SPOOF_VETO:** شناسه شهروندی \`${citizenId}\` در \`citizen-roster.json\` متعلق به \`@${byCid.github_login}\` است و با نویسنده PR (\`@${pr.user?.login}\`) تطابق ندارد.`
+                    );
+                  } else if (
+                    byLogin &&
+                    byLogin.citizen_id &&
+                    ["CLAIMED", "ROSTER_VERIFIED"].includes(String(byLogin.status || "").toUpperCase()) &&
+                    String(byLogin.citizen_id).toUpperCase() !== citizenId
+                  ) {
+                    errors.push(
+                      `**ID_SPOOF_VETO:** نویسنده PR (\`@${pr.user?.login}\`) در \`citizen-roster.json\` با شناسه \`${byLogin.citizen_id}\` ثبت شده است و نمی‌تواند \`${citizenId}\` را ادعا کند.`
+                    );
+                  } else if (byLogin && byLogin.citizen_id) {
+                    core.info(`Citizen-ID ${citizenId} verified against citizen-roster.json (${byLogin.status}) for @${pr.user?.login}.`);
+                  }
+                } else {
+                  core.warning(`citizen-roster.json fetch returned HTTP ${rosterResp.status}; skipping roster anti-spoof.`);
+                }
+              } catch (rosterErr) {
+                core.warning(`citizen-roster.json verification skipped: ${rosterErr.message}`);
+              }
             }
 
             // 3. Mandatory DCO & License Agreement checkboxes (must be consciously checked by author)

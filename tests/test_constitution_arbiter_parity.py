@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import arbitration_quorum_gate as aqg  # noqa: E402
 
 RULE_CODE_LITERAL_RE = re.compile(
-    r"""["']((?:TH|CI|TOPO|AUD|DOC|CONS)-(?:[0-9]{2}(?:-[A-Z]+)?|PASS|LEASE|QUEUED)|CG-ALGO-01|LOCKSTEP_READY|AE-(?:MOD-01|HC-02|ISO-03|SIM-04))["']"""
+    r"""["']((?:TH|CI|TOPO|AUD|DOC|CONS|PRIV)-(?:[0-9]{2}(?:-[A-Z]+)?|PASS|LEASE|QUEUED)|CG-ALGO-01|LOCKSTEP_READY|AE-(?:MOD-01|HC-02|ISO-03|SIM-04))["']"""
 )
 
 
@@ -29,11 +29,12 @@ class TestConstitutionArbiterParityAndAlgoDrift(unittest.TestCase):
     def test_every_enforced_arbiter_rule_code_is_registered_in_living_constitution(self):
         constitution = _load_constitution()
         registered_codes = {r["rule_code"] for r in constitution.get("arbiter_rule_registry", [])}
-        self.assertGreaterEqual(len(registered_codes), 20)
+        self.assertGreaterEqual(len(registered_codes), 44)
 
         source_files = [
             REPO_ROOT / "scripts" / "arbitration_quorum_gate.py",
             REPO_ROOT / "scripts" / "cross_repo_contract_arbiter.py",
+            REPO_ROOT / "scripts" / "privilege_escalation_gate.py",
         ]
         sibling_council = REPO_ROOT.parent / "task-hub" / "worker" / "src" / "arbitration-council.js"
         sibling_consumer = REPO_ROOT.parent / "task-hub" / "worker" / "src" / "cross-repo-consumer-arbiter.js"
@@ -52,6 +53,8 @@ class TestConstitutionArbiterParityAndAlgoDrift(unittest.TestCase):
         self.assertIn("CONS-01", enforced_codes)
         for ae_code in ("AE-MOD-01", "AE-HC-02", "AE-ISO-03", "AE-SIM-04"):
             self.assertIn(ae_code, enforced_codes)
+        for priv_code in ("PRIV-01", "PRIV-02", "PRIV-03", "PRIV-04"):
+            self.assertIn(priv_code, enforced_codes)
 
         missing = enforced_codes - registered_codes
         self.assertEqual(
