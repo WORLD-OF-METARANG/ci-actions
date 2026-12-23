@@ -41,6 +41,11 @@ on:
         required: false
         type: string
         default: "staging"
+      reviewers:
+        description: "Comma-separated GitHub logins to request review from on open_or_update_pr"
+        required: false
+        type: string
+        default: ""
     secrets:
       BOT_1001_APP_ID:
         required: true
@@ -91,6 +96,11 @@ on:
         required: false
         type: string
         default: "staging"
+      reviewers:
+        description: "Comma-separated GitHub logins to request review from"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -139,6 +149,7 @@ jobs:
           PR_TITLE: ${{ inputs.pr_title }}
           PR_HEAD: ${{ inputs.pr_head }}
           PR_BASE: ${{ inputs.pr_base }}
+          REVIEWERS_CSV: ${{ inputs.reviewers }}
           INSTALLATION_ID: ${{ steps.mint.outputs.installation_id }}
         with:
           github-token: ${{ steps.mint.outputs.token }}
@@ -149,6 +160,7 @@ jobs:
             const num = Number(process.env.ISSUE_OR_PR_NUM || 0);
             const replyId = String(process.env.REPLY_TO_COMMENT_ID || "").trim();
             const bodyRaw = String(process.env.BODY_MARKDOWN || "");
+            const reviewers = String(process.env.REVIEWERS_CSV || "").split(",").map((s) => s.trim()).filter(Boolean);
 
             if (mode === "verify_identity") {
               const { data } = await github.rest.repos.get({ owner, repo });
@@ -157,11 +169,10 @@ jobs:
             }
             if (mode === "post_rca_dossier") {
               if (!num) throw new Error("issue_or_pr_number is required for post_rca_dossier.");
-              const payload = bodyRaw.includes("<!-- METARANG-RCA-DOSSIER -->")
-                ? bodyRaw
-                : `<!-- METARANG-RCA-DOSSIER -->\n${bodyRaw}`;
+              const hasMarker = /<!--\s*METARANG-RCA-DOSSIER(?::[^>]*)?\s*-->/i.test(bodyRaw);
+              const payload = hasMarker ? bodyRaw : `<!-- METARANG-RCA-DOSSIER -->\n${bodyRaw}`;
               const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: num, body: payload });
-              core.info(`Posted METARANG-RCA-DOSSIER comment #${data.id} as metarang-bot-1001[bot].`);
+              core.info(`Posted METARANG-RCA-DOSSIER comment #${data.id} (${data.html_url}) as metarang-bot-1001[bot].`);
               return;
             }
             if (mode === "post_review_reply") {
@@ -169,7 +180,7 @@ jobs:
               const marker = `<!-- METARANG-BOT-REVIEW-REPLY: ${replyId} -->`;
               const payload = bodyRaw.includes(marker) ? bodyRaw : `${marker}\n${bodyRaw}`;
               const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: num, body: payload });
-              core.info(`Posted METARANG-BOT-REVIEW-REPLY comment #${data.id} for human comment ${replyId}.`);
+              core.info(`Posted METARANG-BOT-REVIEW-REPLY comment #${data.id} (${data.html_url}) for human comment ${replyId}.`);
               return;
             }
             if (mode === "open_or_update_pr") {
@@ -178,12 +189,19 @@ jobs:
               const title = String(process.env.PR_TITLE || "").trim();
               if (!head || !title) throw new Error("pr_head and pr_title are required for open_or_update_pr.");
               const existing = await github.rest.pulls.list({ owner, repo, state: "open", head: `${owner}:${head}`, base });
+              let prNum = 0;
               if (existing.data.length > 0) {
-                core.info(`Open PR #${existing.data[0].number} already exists for ${head} -> ${base}.`);
-                return;
+                prNum = existing.data[0].number;
+                core.info(`Open PR #${prNum} already exists for ${head} -> ${base}.`);
+              } else {
+                const { data } = await github.rest.pulls.create({ owner, repo, title, head, base, body: bodyRaw });
+                prNum = data.number;
+                core.info(`Opened PR #${prNum} (${data.html_url}) (${head} -> ${base}) as metarang-bot-1001[bot].`);
               }
-              const { data } = await github.rest.pulls.create({ owner, repo, title, head, base, body: bodyRaw });
-              core.info(`Opened PR #${data.number} (${head} -> ${base}) as metarang-bot-1001[bot].`);
+              if (prNum && reviewers.length > 0) {
+                await github.rest.pulls.requestReviewers({ owner, repo, pull_number: prNum, reviewers });
+                core.info(`Requested review on #${prNum} from: ${reviewers.join(", ")}`);
+              }
               return;
             }
             throw new Error(`Unsupported action_mode: ${mode}`);
