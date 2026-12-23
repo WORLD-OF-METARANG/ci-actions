@@ -22,7 +22,7 @@ from context_collector import collect_sensitive_context, get_pr_diff
 BLOCKING_SEVERITIES = {"CRITICAL", "HIGH", "MEDIUM"}
 GEMINI_RETRY_BACKOFF_SECS = (5, 15, 30)
 TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
-DEFAULT_MODEL_CHAIN = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
+DEFAULT_MODEL_CHAIN = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite")
 _UNTRUSTED_TAG_RE = re.compile(r"<\s*/?\s*untrusted_pr_diff\b[^>]*>", re.I)
 
 PROMPT_ISOLATION_POLICY = (
@@ -34,6 +34,10 @@ PROMPT_ISOLATION_POLICY = (
 
 class QuotaExhaustedError(Exception):
     """Raised when Gemini API returns HTTP 429 or RESOURCE_EXHAUSTED."""
+
+
+class ModelUnavailableError(Exception):
+    """Raised when a Gemini model slug returns HTTP 404 on the configured endpoint."""
 
 
 def parse_api_key_pool() -> list[str]:
@@ -147,6 +151,8 @@ def call_gemini(api_key: str, model: str, system_prompt: str, user_payload: str)
                 break
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="ignore")
+            if exc.code == 404:
+                raise ModelUnavailableError(f"Model `{model}` unavailable (HTTP 404)") from exc
             is_quota = exc.code == 429 or "RESOURCE_EXHAUSTED" in err_body or "quota" in err_body.lower()
             if exc.code in TRANSIENT_HTTP_STATUSES or is_quota:
                 msg = f"Model `{model}` transient HTTP {exc.code} (attempt {attempt}/{max_attempts}): {err_body[:300]}"
@@ -321,6 +327,10 @@ def main():
                 print(f"Running Context-Aware Red Team analysis with `{candidate}` (key#{key_idx}/{len(api_keys)})...")
                 result = call_gemini(api_key, candidate, system_prompt, user_payload)
                 model_used = candidate
+                break
+            except ModelUnavailableError as merr:
+                print(f"::warning::{merr} — failing over to next model.")
+                quota_errors.append(str(merr))
                 break
             except QuotaExhaustedError as qerr:
                 print(f"::warning::{qerr}")
