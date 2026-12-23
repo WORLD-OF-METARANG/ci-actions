@@ -67,6 +67,17 @@ else:  # pragma: no cover
     is_verified_dependabot_actor = None  # type: ignore[assignment]
     evaluate_dependabot_manifest_scope = None  # type: ignore[assignment]
 
+# Load sibling privilege_escalation_gate (GOV-PRIV-13) safely even when invoked via runpy.run_path
+_SIBLING_PRIV_GATE_PATH = pathlib.Path(__file__).resolve().parent / "privilege_escalation_gate.py"
+if _SIBLING_PRIV_GATE_PATH.is_file():
+    _priv_spec = importlib.util.spec_from_file_location("privilege_escalation_gate", _SIBLING_PRIV_GATE_PATH)
+    _priv_mod = importlib.util.module_from_spec(_priv_spec)  # type: ignore[arg-type]
+    assert _priv_spec and _priv_spec.loader
+    _priv_spec.loader.exec_module(_priv_mod)
+    scan_privilege_escalation_pr_files = _priv_mod.scan_pr_files
+else:  # pragma: no cover
+    scan_privilege_escalation_pr_files = None  # type: ignore[assignment]
+
 ARBITER_IDS = (
     "arbiter:task-hub",
     "arbiter:ci-actions",
@@ -841,6 +852,19 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             f"TH-04-QUEUED: Queued behind active Lease-Holder PR #{winner_num} on overlapping file(s): {', '.join(top_files[:5])}."
         )
 
+    priv_violations: list[dict[str, Any]] = []
+    if scan_privilege_escalation_pr_files is not None:
+        priv_violations = scan_privilege_escalation_pr_files(files, is_bot=is_bot)
+        for pv in priv_violations:
+            if pv["rule_code"] == "PRIV-03":
+                th_rule_codes.append("PRIV-03")
+                th_findings.append(f"PRIV-03 (GOV-PRIV-13): `{pv['file']}:{pv['line']}` — {pv['message']}")
+        if priv_violations:
+            th_rule_codes.append("PRIV-04")
+            th_findings.append(
+                f"PRIV-04 (GOV-PRIV-13 ZERO_OVERRIDE): {len(priv_violations)} privilege escalation violation(s) detected — P0 Cyber-Security alert required (`5598386950`)."
+            )
+
     th_pass_notes: list[str] = []
     if auto_bound_maint_uid:
         th_pass_notes.append(f"Auto-bound Dependabot PR to maintenance tracker `{auto_bound_maint_uid}`.")
@@ -858,7 +882,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "reasons": th_findings or th_pass_notes,
     })
 
-    # 2. arbiter:ci-actions (includes CI-05 Pre-Merge Auth & Session Contract Gate)
+    # 2. arbiter:ci-actions (includes CI-05 Auth Contract Gate & GOV-PRIV-13 PRIV-01/PRIV-02)
     ci_findings: list[str] = []
     ci_rule_codes: list[str] = []
     for f in files:
@@ -893,12 +917,17 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
                 f"CI-05 ({av['rule_id']}): `{av['file']}:{av['line']}` — {av['message']}"
             )
 
+    for pv in priv_violations:
+        if pv["rule_code"] in {"PRIV-01", "PRIV-02"}:
+            ci_rule_codes.append(pv["rule_code"])
+            ci_findings.append(f"{pv['rule_code']} (GOV-PRIV-13): `{pv['file']}:{pv['line']}` — {pv['message']}")
+
     votes.append({
         "arbiter": "arbiter:ci-actions",
-        "domain": "Workflow Integrity, SHA Pinning, Zero-Override & Auth Contracts (CI-05)",
+        "domain": "Workflow Integrity, SHA Pinning, Zero-Override, Auth Contracts (CI-05) & GOV-PRIV-13",
         "vote": "VETO" if ci_findings else "APPROVE",
         "rule_codes": sorted(set(ci_rule_codes)) if ci_findings else ["CI-PASS"],
-        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, and CI-05 auth contracts verified."],
+        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, CI-05 auth contracts, and GOV-PRIV-13 verified."],
     })
 
     # Pre-compute touched test files for both CG-ALGO-01 and AUD-04
@@ -1193,6 +1222,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "auto_bound_maint_uid": auto_bound_maint_uid,
         "th04_lease": th04_lease,
         "algorithm_impacts": algorithm_impacts,
+        "privilege_escalation_violations": priv_violations,
         "lockstep_status": consumer_eval["lockstep_status"],
         "lockstep_group_uid": consumer_eval.get("lockstep_group_uid", ""),
         "required_sync_issues": consumer_eval.get("required_sync_issues", []),

@@ -150,6 +150,23 @@ jobs:
         uses: ./_ci_actions/actions/scan-secrets
         with:
           config_path: _ci_actions/configs/gitleaks.toml
+      - name: Run GOV-PRIV-13 Privilege Anti-Escalation Gate
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        run: |
+          GATE="_ci_actions/scripts/privilege_escalation_gate.py"
+          if [ -f "scripts/privilege_escalation_gate.py" ]; then
+            GATE="scripts/privilege_escalation_gate.py"
+          fi
+          BOT_FLAG=""
+          if [ "$PR_AUTHOR_TYPE" = "Bot" ]; then
+            BOT_FLAG="--is-bot"
+          fi
+          python3 "$GATE" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" $BOT_FLAG
 
   scan-sast:
     needs: detect-stack
