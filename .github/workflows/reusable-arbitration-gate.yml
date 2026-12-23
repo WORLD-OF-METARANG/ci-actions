@@ -324,6 +324,41 @@ jobs:
             });
             core.setOutput('needs_sheets_sim', touchesGsOrContract ? 'true' : 'false');
 
+            const label_actors = {};
+            try {
+              const evts = await github.paginate(github.rest.issues.listEvents, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                per_page: 100,
+              });
+              for (const ev of evts || []) {
+                if (ev.event === 'labeled' && ev.label?.name && ev.actor?.login) {
+                  label_actors[ev.label.name] = String(ev.actor.login);
+                }
+              }
+            } catch (evtErr) {
+              core.warning(`Issue events fetch warning: ${evtErr.message}`);
+            }
+
+            let pr_reviews = [];
+            try {
+              const revs = await github.paginate(github.rest.pulls.listReviews, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                per_page: 100,
+              });
+              pr_reviews = (revs || []).map(r => ({
+                author: String(r.user?.login || ''),
+                state: String(r.state || ''),
+                commit_id: String(r.commit_id || ''),
+                body: String(r.body || ''),
+              }));
+            } catch (revErr) {
+              core.warning(`PR reviews fetch warning: ${revErr.message}`);
+            }
+
             fs.writeFileSync('arbitration-input.json', JSON.stringify({
               repo: context.repo.repo,
               pr_number: pr.number,
@@ -336,6 +371,8 @@ jobs:
               pr_base_ref: prBaseRef,
               pr_head_sha: prHeadSha,
               pr_labels: prLabelNames,
+              label_actors,
+              pr_reviews,
               dokploy_stage_enabled,
               stage_branch,
               stage_head_sha,

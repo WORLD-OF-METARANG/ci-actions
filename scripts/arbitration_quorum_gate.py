@@ -78,6 +78,25 @@ if _SIBLING_PRIV_GATE_PATH.is_file():
 else:  # pragma: no cover
     scan_privilege_escalation_pr_files = None  # type: ignore[assignment]
 
+_SIBLING_DATA_GATE_PATH = pathlib.Path(__file__).resolve().parent / "data_sovereignty_gate.py"
+_SIBLING_DATA_MANIFEST_PATH = pathlib.Path(__file__).resolve().parent / "data_impact_manifest.py"
+if _SIBLING_DATA_GATE_PATH.is_file() and _SIBLING_DATA_MANIFEST_PATH.is_file():
+    _dg_spec = importlib.util.spec_from_file_location("data_sovereignty_gate", _SIBLING_DATA_GATE_PATH)
+    _dg_mod = importlib.util.module_from_spec(_dg_spec)  # type: ignore[arg-type]
+    assert _dg_spec and _dg_spec.loader
+    _dg_spec.loader.exec_module(_dg_mod)
+    scan_data_sovereignty_pr_files = _dg_mod.scan_pr_files
+    _dm_spec = importlib.util.spec_from_file_location("data_impact_manifest", _SIBLING_DATA_MANIFEST_PATH)
+    _dm_mod = importlib.util.module_from_spec(_dm_spec)  # type: ignore[arg-type]
+    assert _dm_spec and _dm_spec.loader
+    _dm_spec.loader.exec_module(_dm_mod)
+    build_data_impact_manifest = _dm_mod.build_data_impact_manifest
+    render_data_impact_markdown = _dm_mod.render_data_impact_markdown
+else:  # pragma: no cover
+    scan_data_sovereignty_pr_files = None  # type: ignore[assignment]
+    build_data_impact_manifest = None  # type: ignore[assignment]
+    render_data_impact_markdown = None  # type: ignore[assignment]
+
 ARBITER_IDS = (
     "arbiter:task-hub",
     "arbiter:ci-actions",
@@ -812,13 +831,29 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             th_rule_codes.append("TH-03")
             th_findings.append("Missing linked Hub/sub-issue reference (`Refs` or `Closes WORLD-OF-METARANG/task-hub#<N>`).")
 
+        label_actors = {str(k): str(v).lower() for k, v in (context.get("label_actors") or {}).items()}
+        hotfix_verified = (
+            "hotfix:emergency-main" in pr_labels
+            and (not label_actors or label_actors.get("hotfix:emergency-main") == "hosseinqadiri")
+        )
+        if "hotfix:emergency-main" in pr_labels and label_actors and label_actors.get("hotfix:emergency-main") != "hosseinqadiri":
+            th_rule_codes.append("TH-05")
+            th_findings.append(
+                f"TH-05 (LABEL_SPOOF_VETO): Protected label `hotfix:emergency-main` was applied by `{label_actors.get('hotfix:emergency-main', 'unknown')}` — only `hosseinqadiri` may apply it."
+            )
+        if "override:architect" in pr_labels and label_actors and label_actors.get("override:architect") != "hosseinqadiri":
+            th_rule_codes.append("TH-05")
+            th_findings.append(
+                f"TH-05 (LABEL_SPOOF_VETO): Protected label `override:architect` was applied by `{label_actors.get('override:architect', 'unknown')}` — only `hosseinqadiri` may apply it."
+            )
+
         # TH-05 (GOV-STAGE-11): Stage-First runtime bugfix routing on Dokploy stage-enabled repos
         if (
             dokploy_stage_enabled
             and is_bugfix_pr
             and pr_base_ref.lower() == "main"
             and modified_runtime_outside_docs_ci
-            and "hotfix:emergency-main" not in pr_labels
+            and not hotfix_verified
             and not is_official_promotion
         ):
             th_rule_codes.append("TH-05")
@@ -865,6 +900,23 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
                 f"PRIV-04 (GOV-PRIV-13 ZERO_OVERRIDE): {len(priv_violations)} privilege escalation violation(s) detected — P0 Cyber-Security alert required (`5598386950`)."
             )
 
+    data_sovereignty: dict[str, Any] = {}
+    data_impact_manifest: dict[str, Any] | None = None
+    if scan_data_sovereignty_pr_files is not None:
+        data_sovereignty = scan_data_sovereignty_pr_files(
+            files, reviews=context.get("pr_reviews") or [], head_sha=str(context.get("pr_head_sha") or "")
+        )
+        if build_data_impact_manifest is not None and data_sovereignty.get("data_files"):
+            data_impact_manifest = build_data_impact_manifest(files)
+        if data_sovereignty.get("data03_blocked"):
+            th_rule_codes.append("DATA-03")
+            th_findings.append(
+                "DATA-03 (GOV-DATA-14 HOLD: ARCHITECT_DATA_ARBITRATION_REQUIRED): Table/column/row DDL or deletion requires verified APPROVED review by `hosseinqadiri` on exact `head_sha` carrying `[ARCHITECT-DATA-APPROVED: HM-2000001]`."
+            )
+        if data_sovereignty.get("data_files") and data_impact_manifest is None:
+            th_rule_codes.append("DATA-04")
+            th_findings.append("DATA-04 (GOV-DATA-14): Missing deterministic METARANG-DATA-IMPACT-MANIFEST for data/schema changes.")
+
     th_pass_notes: list[str] = []
     if auto_bound_maint_uid:
         th_pass_notes.append(f"Auto-bound Dependabot PR to maintenance tracker `{auto_bound_maint_uid}`.")
@@ -882,7 +934,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "reasons": th_findings or th_pass_notes,
     })
 
-    # 2. arbiter:ci-actions (includes CI-05 Auth Contract Gate & GOV-PRIV-13 PRIV-01/PRIV-02)
+    # 2. arbiter:ci-actions (includes CI-05 Auth Contract Gate, GOV-PRIV-13 & GOV-DATA-14)
     ci_findings: list[str] = []
     ci_rule_codes: list[str] = []
     for f in files:
@@ -922,12 +974,17 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             ci_rule_codes.append(pv["rule_code"])
             ci_findings.append(f"{pv['rule_code']} (GOV-PRIV-13): `{pv['file']}:{pv['line']}` — {pv['message']}")
 
+    for dv in data_sovereignty.get("vetoes") or []:
+        if dv["rule_code"] in {"DATA-01", "DATA-02"}:
+            ci_rule_codes.append(dv["rule_code"])
+            ci_findings.append(f"{dv['rule_code']} (GOV-DATA-14): `{dv['file']}:{dv['line']}` — {dv['message']}")
+
     votes.append({
         "arbiter": "arbiter:ci-actions",
-        "domain": "Workflow Integrity, SHA Pinning, Zero-Override, Auth Contracts (CI-05) & GOV-PRIV-13",
+        "domain": "Workflow Integrity, SHA Pinning, Zero-Override, Auth Contracts (CI-05), GOV-PRIV-13 & GOV-DATA-14",
         "vote": "VETO" if ci_findings else "APPROVE",
         "rule_codes": sorted(set(ci_rule_codes)) if ci_findings else ["CI-PASS"],
-        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, CI-05 auth contracts, and GOV-PRIV-13 verified."],
+        "reasons": ci_findings or ["Workflow integrity, SHA pinning, Zero-Override, CI-05 auth contracts, GOV-PRIV-13, and GOV-DATA-14 verified."],
     })
 
     # Pre-compute touched test files for both CG-ALGO-01 and AUD-04
@@ -1198,6 +1255,10 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
             ],
         ]
 
+    data_manifest_lines: list[str] = []
+    if data_impact_manifest and render_data_impact_markdown is not None:
+        data_manifest_lines = ["", render_data_impact_markdown(data_impact_manifest)]
+
     summary_md = "\n".join([
         f"### ⚖️ WORLD-OF-METARANG Governance Arbitration Quorum (`{verdict}`)",
         "",
@@ -1209,6 +1270,7 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "| :--- | :--- | :---: | :--- |",
         *rows,
         *algo_notice_lines,
+        *data_manifest_lines,
     ])
 
     return {
@@ -1223,6 +1285,8 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "th04_lease": th04_lease,
         "algorithm_impacts": algorithm_impacts,
         "privilege_escalation_violations": priv_violations,
+        "data_sovereignty": data_sovereignty,
+        "data_impact_manifest": data_impact_manifest,
         "lockstep_status": consumer_eval["lockstep_status"],
         "lockstep_group_uid": consumer_eval.get("lockstep_group_uid", ""),
         "required_sync_issues": consumer_eval.get("required_sync_issues", []),
