@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
-SAFE_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 def workspace_members():
@@ -20,30 +20,28 @@ def workspace_members():
 def changed_go_files():
     if os.environ.get("GOSEC_PR_DIFF_ONLY", "").strip().lower() != "true":
         return None
-    base_ref = os.environ.get("GITHUB_BASE_REF", "").strip()
-    if not base_ref or not SAFE_BRANCH_RE.fullmatch(base_ref) or ".." in base_ref:
+    base_sha = os.environ.get("PR_BASE_SHA", "").strip().lower()
+    if not HEX_SHA_RE.fullmatch(base_sha):
         return None
     try:
-        subprocess.check_output(["git", "fetch", "--no-tags", "--depth=1", "origin", "--", base_ref], stderr=subprocess.DEVNULL)
+        subprocess.check_output(["git", "fetch", "--no-tags", "--depth=1", "origin", base_sha], stderr=subprocess.DEVNULL)
     except subprocess.CalledProcessError:
         pass
-    for diff_range in (f"origin/{base_ref}...HEAD", f"origin/{base_ref}..HEAD", "HEAD~1..HEAD"):
-        try:
-            out = subprocess.check_output(["git", "diff", "--name-only", diff_range, "--"], text=True, stderr=subprocess.DEVNULL)
-            return {str(Path(f.strip()).resolve()) for f in out.splitlines() if f.strip().endswith(".go")}
-        except subprocess.CalledProcessError:
-            continue
-    return None
+    try:
+        out = subprocess.check_output(["git", "diff", "--name-only", base_sha, "HEAD", "--"], text=True, stderr=subprocess.DEVNULL)
+        return {Path(f.strip()).resolve() for f in out.splitlines() if f.strip().endswith(".go")}
+    except subprocess.CalledProcessError:
+        return None
 
 
-def run_gosec_for_module(module: str, env: dict, pr_changed_go: set[str] | None) -> int:
+def run_gosec_for_module(module: str, env: dict, pr_changed_go: set[Path] | None) -> int:
     if pr_changed_go is None:
         return subprocess.run(
             ["gosec", "-exclude=G102", "-severity", "medium", "-confidence", "medium", "./..."],
             cwd=module, env=env,
         ).returncode
     mod_root = Path(module).resolve()
-    mod_changed = {f for f in pr_changed_go if f.startswith(str(mod_root) + os.sep)}
+    mod_changed = {p for p in pr_changed_go if p.is_relative_to(mod_root)}
     if not mod_changed:
         print(f"gosec skipped for untouched module {module} (0 changed .go files in PR)", flush=True)
         return 0
@@ -57,7 +55,7 @@ def run_gosec_for_module(module: str, env: dict, pr_changed_go: set[str] | None)
         print(proc.stderr or proc.stdout, flush=True)
         return proc.returncode or 1
     issues = report.get("Issues") or []
-    blocking = [i for i in issues if str(Path(i.get("file", "")).resolve()) in mod_changed]
+    blocking = [i for i in issues if Path(i.get("file", "")).resolve() in mod_changed]
     for issue in blocking:
         print(f"[{issue.get('file')}:{issue.get('line')}] - {issue.get('rule_id')}: {issue.get('details')} (Severity: {issue.get('severity')})", flush=True)
     if blocking:
