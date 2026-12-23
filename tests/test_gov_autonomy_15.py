@@ -170,6 +170,13 @@ class TestGovAutonomy15(unittest.TestCase):
         self.assertTrue(blocked["veto"])
         self.assertIn("2001", "\n".join(blocked["findings"]))
 
+    def test_stack_go_scan_modules_pr_diff_scoping(self):
+        scan_path = REPO_ROOT / "actions" / "stack-go" / "scan-modules.py"
+        text = scan_path.read_text(encoding="utf-8")
+        self.assertLessEqual(len(text.splitlines()), 140)
+        self.assertIn("GOSEC_PR_DIFF_ONLY", text)
+        self.assertIn("run_gosec_for_module", text)
+
 
 if __name__ == "__main__":
     unittest.main()
