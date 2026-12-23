@@ -1,0 +1,189 @@
+name: "MetaRang Core: BOT-1001 GitHub App Authenticated Executor"
+
+on:
+  workflow_call:
+    inputs:
+      action_mode:
+        description: "Operation mode: verify_identity | post_rca_dossier | post_review_reply | open_or_update_pr"
+        required: true
+        type: string
+      target_repo:
+        description: "Target repository name under WORLD-OF-METARANG (e.g., web-nextjs)"
+        required: true
+        type: string
+      issue_or_pr_number:
+        description: "Issue or PR number for post_rca_dossier / post_review_reply"
+        required: false
+        type: string
+        default: ""
+      reply_to_comment_id:
+        description: "Human comment ID for METARANG-BOT-REVIEW-REPLY tag"
+        required: false
+        type: string
+        default: ""
+      body_markdown:
+        description: "Markdown payload for dossier, review reply, or PR body"
+        required: false
+        type: string
+        default: ""
+      pr_title:
+        description: "PR title for open_or_update_pr"
+        required: false
+        type: string
+        default: ""
+      pr_head:
+        description: "Head branch for open_or_update_pr"
+        required: false
+        type: string
+        default: ""
+      pr_base:
+        description: "Base branch for open_or_update_pr (staging or main)"
+        required: false
+        type: string
+        default: "staging"
+    secrets:
+      BOT_1001_APP_ID:
+        required: true
+      BOT_1001_APP_PRIVATE_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      action_mode:
+        description: "Operation mode"
+        required: true
+        type: choice
+        options:
+          - verify_identity
+          - post_rca_dossier
+          - post_review_reply
+          - open_or_update_pr
+      target_repo:
+        description: "Target repository slug under WORLD-OF-METARANG"
+        required: true
+        type: string
+      issue_or_pr_number:
+        description: "Issue or PR number"
+        required: false
+        type: string
+        default: ""
+      reply_to_comment_id:
+        description: "Human comment ID for METARANG-BOT-REVIEW-REPLY"
+        required: false
+        type: string
+        default: ""
+      body_markdown:
+        description: "Markdown payload"
+        required: false
+        type: string
+        default: ""
+      pr_title:
+        description: "PR title"
+        required: false
+        type: string
+        default: ""
+      pr_head:
+        description: "PR head branch"
+        required: false
+        type: string
+        default: ""
+      pr_base:
+        description: "PR base branch"
+        required: false
+        type: string
+        default: "staging"
+
+permissions:
+  contents: read
+
+jobs:
+  bot-1001-exec:
+    name: "Execute as metarang-bot-1001[bot]"
+    runs-on: ubuntu-latest
+    if: vars.AUTONOMY_KILL_SWITCH != 'true'
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout ci-actions helper scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: WORLD-OF-METARANG/ci-actions
+          ref: v2
+          path: _ci_actions
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install cryptography for RS256 App JWT
+        run: python3 -m pip install --quiet cryptography
+
+      - name: Mint metarang-bot-1001[bot] Installation Token
+        id: mint
+        env:
+          AUTONOMY_KILL_SWITCH: ${{ vars.AUTONOMY_KILL_SWITCH || 'false' }}
+          BOT_1001_APP_ID: ${{ secrets.BOT_1001_APP_ID }}
+          BOT_1001_APP_PRIVATE_KEY: ${{ secrets.BOT_1001_APP_PRIVATE_KEY }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+        run: |
+          python3 _ci_actions/scripts/mint_bot_1001_token.py --org WORLD-OF-METARANG --repos "$TARGET_REPO"
+
+      - name: Execute Authenticated BOT-1001 Operation
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ACTION_MODE: ${{ inputs.action_mode }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+          ISSUE_OR_PR_NUM: ${{ inputs.issue_or_pr_number }}
+          REPLY_TO_COMMENT_ID: ${{ inputs.reply_to_comment_id }}
+          BODY_MARKDOWN: ${{ inputs.body_markdown }}
+          PR_TITLE: ${{ inputs.pr_title }}
+          PR_HEAD: ${{ inputs.pr_head }}
+          PR_BASE: ${{ inputs.pr_base }}
+          INSTALLATION_ID: ${{ steps.mint.outputs.installation_id }}
+        with:
+          github-token: ${{ steps.mint.outputs.token }}
+          script: |
+            const owner = "WORLD-OF-METARANG";
+            const repo = String(process.env.TARGET_REPO || "").trim();
+            const mode = String(process.env.ACTION_MODE || "").trim();
+            const num = Number(process.env.ISSUE_OR_PR_NUM || 0);
+            const replyId = String(process.env.REPLY_TO_COMMENT_ID || "").trim();
+            const bodyRaw = String(process.env.BODY_MARKDOWN || "");
+
+            if (mode === "verify_identity") {
+              const { data } = await github.rest.repos.get({ owner, repo });
+              core.info(`BOT-1001 verified access to ${data.full_name} (installation_id=${process.env.INSTALLATION_ID || "unknown"}).`);
+              return;
+            }
+            if (mode === "post_rca_dossier") {
+              if (!num) throw new Error("issue_or_pr_number is required for post_rca_dossier.");
+              const payload = bodyRaw.includes("<!-- METARANG-RCA-DOSSIER -->")
+                ? bodyRaw
+                : `<!-- METARANG-RCA-DOSSIER -->\n${bodyRaw}`;
+              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: num, body: payload });
+              core.info(`Posted METARANG-RCA-DOSSIER comment #${data.id} as metarang-bot-1001[bot].`);
+              return;
+            }
+            if (mode === "post_review_reply") {
+              if (!num || !replyId) throw new Error("issue_or_pr_number and reply_to_comment_id are required.");
+              const marker = `<!-- METARANG-BOT-REVIEW-REPLY: ${replyId} -->`;
+              const payload = bodyRaw.includes(marker) ? bodyRaw : `${marker}\n${bodyRaw}`;
+              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number: num, body: payload });
+              core.info(`Posted METARANG-BOT-REVIEW-REPLY comment #${data.id} for human comment ${replyId}.`);
+              return;
+            }
+            if (mode === "open_or_update_pr") {
+              const head = String(process.env.PR_HEAD || "").trim();
+              const base = String(process.env.PR_BASE || "staging").trim();
+              const title = String(process.env.PR_TITLE || "").trim();
+              if (!head || !title) throw new Error("pr_head and pr_title are required for open_or_update_pr.");
+              const existing = await github.rest.pulls.list({ owner, repo, state: "open", head: `${owner}:${head}`, base });
+              if (existing.data.length > 0) {
+                core.info(`Open PR #${existing.data[0].number} already exists for ${head} -> ${base}.`);
+                return;
+              }
+              const { data } = await github.rest.pulls.create({ owner, repo, title, head, base, body: bodyRaw });
+              core.info(`Opened PR #${data.number} (${head} -> ${base}) as metarang-bot-1001[bot].`);
+              return;
+            }
+            throw new Error(`Unsupported action_mode: ${mode}`);

@@ -77,14 +77,16 @@ jobs:
               return;
             }
 
-            // Allow automated governance bot PRs ONLY for verified Bot actors or allowlisted governance bot logins
+            // Allow automated governance bot PRs ONLY for verified non-BOT-1001 Bot actors or allowlisted governance bot logins
             const TRUSTED_AUTOMERGE_ACTORS = new Set([
               "world-of-metarang-governance-app[bot]",
               "github-actions[bot]",
             ]);
+            const isVerifiedBot1001 = pr.user?.type === "Bot" && prLogin === "metarang-bot-1001[bot]";
             const isBot =
-              pr.user?.type === "Bot" ||
-              (TRUSTED_AUTOMERGE_ACTORS.has(prLogin) && (pr.labels || []).some(l => l.name === "automation:auto-merge"));
+              !isVerifiedBot1001 &&
+              (pr.user?.type === "Bot" ||
+                (TRUSTED_AUTOMERGE_ACTORS.has(prLogin) && (pr.labels || []).some(l => l.name === "automation:auto-merge")));
             if (isBot) {
               core.info("Verified governance automation bot PR detected — bypassing contributor identity gate.");
               core.setOutput("is_hub_tracked", "false");
@@ -101,12 +103,16 @@ jobs:
               errors.push("**عنوان PR نامعتبر است (Conventional Commits):** عنوان باید با یکی از پیشوندهای `feat:`, `fix:`, `docs:`, `refactor:`, `chore:` آغاز شود.");
             }
 
-            // 2. Mandatory Citizen-ID check + roster-backed anti-spoof ownership validation
-            const cidMatch = body.match(/\*?\*?Citizen-ID:?\*?\*?:?\s*`?(HM-\d{4,10})`?/i);
+            // 2. Mandatory Citizen-ID check + AUTON-01 BOT-1001 cryptographic binding + roster anti-spoof
+            const cidMatch = body.match(/\*?\*?Citizen-ID:?\*?\*?:?\s*`?(HM-\d{4,10}|BOT-1001)`?/i);
             const citizenId = cidMatch ? cidMatch[1].toUpperCase() : "";
-            if (!citizenId || citizenId === "HM-0000000") {
+            if (citizenId === "BOT-1001" && !isVerifiedBot1001) {
+              errors.push("**AUTON-01 (BOT_1001_SPOOF_VETO):** شناسه `BOT-1001` منحصراً متعلق به GitHub App `metarang-bot-1001[bot]` است و جعل انسانی آن ممنوع است.");
+            } else if (isVerifiedBot1001 && citizenId !== "BOT-1001") {
+              errors.push("**AUTON-01:** PRهای `metarang-bot-1001[bot]` باید دقیقاً `Citizen-ID: BOT-1001` را اعلام کنند.");
+            } else if (!citizenId || citizenId === "HM-0000000") {
               errors.push("**شناسه شهروندی (`Citizen-ID`) الزامی است:** لطفاً شناسه معتبر خود (مثال: `HM-2000001`) را در فرم PR وارد کنید.");
-            } else {
+            } else if (citizenId !== "BOT-1001") {
               try {
                 const rosterResp = await fetch(
                   "https://raw.githubusercontent.com/WORLD-OF-METARANG/task-hub/main/schema/citizen-roster.json",
