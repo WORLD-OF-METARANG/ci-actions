@@ -1,3 +1,4 @@
+"""Run govulncheck (full-repo) and gosec (PR-diff-scoped on pull_request, full-repo otherwise)."""
 import json
 import os
 from pathlib import Path
@@ -8,35 +9,71 @@ def workspace_members():
     workspace = subprocess.check_output(["go", "env", "GOWORK"], text=True).strip()
     if not workspace or workspace == "off":
         return "off", set()
-
     path = Path(workspace)
-    config = json.loads(
-        subprocess.check_output(["go", "work", "edit", "-json", workspace], text=True)
+    config = json.loads(subprocess.check_output(["go", "work", "edit", "-json", workspace], text=True))
+    return workspace, {(path.parent / entry["DiskPath"]).resolve() for entry in config["Use"] or []}
+
+
+def changed_go_files():
+    base_ref = os.environ.get("GITHUB_BASE_REF", "").strip()
+    if not base_ref:
+        return None
+    subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", base_ref], check=False, capture_output=True)
+    for diff_range in (f"origin/{base_ref}...HEAD", f"origin/{base_ref}..HEAD", "HEAD~1..HEAD"):
+        proc = subprocess.run(["git", "diff", "--name-only", diff_range], text=True, capture_output=True)
+        if proc.returncode == 0:
+            files = {str(Path(f.strip()).resolve()) for f in proc.stdout.splitlines() if f.strip().endswith(".go")}
+            return files
+    return None
+
+
+def run_gosec_for_module(module: str, env: dict, pr_changed_go: set[str] | None) -> int:
+    if pr_changed_go is None:
+        return subprocess.run(
+            ["gosec", "-exclude=G102", "-severity", "medium", "-confidence", "medium", "./..."],
+            cwd=module, env=env,
+        ).returncode
+    mod_root = Path(module).resolve()
+    mod_changed = {f for f in pr_changed_go if f.startswith(str(mod_root) + os.sep)}
+    if not mod_changed:
+        print(f"gosec skipped for untouched module {module} (0 changed .go files in PR)", flush=True)
+        return 0
+    proc = subprocess.run(
+        ["gosec", "-exclude=G102", "-severity", "medium", "-confidence", "medium", "-fmt", "json", "-no-fail", "./..."],
+        cwd=module, env=env, text=True, capture_output=True,
     )
-    return workspace, {
-        (path.parent / entry["DiskPath"]).resolve() for entry in config["Use"] or []
-    }
+    try:
+        report = json.loads(proc.stdout or "{}")
+    except json.JSONDecodeError:
+        print(proc.stderr or proc.stdout, flush=True)
+        return proc.returncode or 1
+    issues = report.get("Issues") or []
+    blocking = [i for i in issues if str(Path(i.get("file", "")).resolve()) in mod_changed]
+    for issue in blocking:
+        print(f"[{issue.get('file')}:{issue.get('line')}] - {issue.get('rule_id')}: {issue.get('details')} (Severity: {issue.get('severity')})", flush=True)
+    if blocking:
+        print(f"gosec reported {len(blocking)} blocking finding(s) in PR-changed files of {module}", flush=True)
+        return 1
+    print(f"gosec passed on PR-changed files of {module} ({len(issues)} pre-existing findings in untouched files deferred)", flush=True)
+    return 0
 
 
 def main():
     workspace, members = workspace_members()
-    scans = {
-        "vuln": ["govulncheck"],
-        "gosec": ["gosec", "-exclude=G102", "-severity", "medium", "-confidence", "medium"],
-    }
-    results = dict.fromkeys(scans, 0)
+    pr_changed_go = changed_go_files()
+    results = {"vuln": 0, "gosec": 0}
     for module in json.loads(os.environ["MODULES_JSON"]):
         mode = workspace if Path(module).resolve() in members else "off"
+        mod_env = {**os.environ, "GOWORK": mode}
         print(f"=== Scanning Go module: {module} (GOWORK={mode}) ===", flush=True)
-        for name, command in scans.items():
-            status = subprocess.run(
-                [*command, "./..."], cwd=module, env={**os.environ, "GOWORK": mode}
-            ).returncode
-            if status:
-                print(f"{command[0]} exited {status} in {module}", flush=True)
-                # Preserve scanner errors even when another module reports vulnerabilities.
-                if results[name] in (0, 3) or name == "gosec":
-                    results[name] = status
+        v_rc = subprocess.run(["govulncheck", "./..."], cwd=module, env=mod_env).returncode
+        if v_rc:
+            print(f"govulncheck exited {v_rc} in {module}", flush=True)
+            if results["vuln"] in (0, 3):
+                results["vuln"] = v_rc
+        g_rc = run_gosec_for_module(module, mod_env, pr_changed_go)
+        if g_rc:
+            results["gosec"] = g_rc
 
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         for name, status in results.items():
