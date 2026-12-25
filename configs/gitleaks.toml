@@ -18,8 +18,6 @@ tags = ["secret", "web3", "critical"]
 [allowlist]
 description = "Global allowlist for safe test fixtures and documentation"
 paths = [
-  '''^\.github/workflows/''',
-  '''^docs/''',
   '''test_fixtures/''',
   '''\.example$'''
 ]
