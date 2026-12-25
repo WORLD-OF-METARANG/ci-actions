@@ -45,7 +45,7 @@ rules:
 
   - id: metarang-github-actions-unpinned-external-action
     languages: [yaml]
-    severity: WARNING
+    severity: ERROR
     message: >-
       External GitHub Actions step uses a mutable tag or branch reference.
       Pin third-party actions to a full 40-character commit SHA instead

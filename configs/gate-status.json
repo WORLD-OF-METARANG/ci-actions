@@ -1,7 +1,7 @@
 {
   "schema_version": "2.2.0",
   "organization": "WORLD-OF-METARANG",
-  "total_enforced_repositories": 39,
+  "total_enforced_repositories": 41,
   "gate_enabled": true,
   "zero_override": true,
   "allow_bypass": false,
