@@ -3,16 +3,46 @@ description: "Audits Node/Next.js dependencies blocking moderate (medium) and ab
 runs:
   using: "composite"
   steps:
-    - name: Run Package Audit (Medium+)
+    - name: Resolve Target Node Directory & Run Package Audit (Medium+)
+      id: target
       shell: bash
       run: |
-        if [ -f pnpm-lock.yaml ]; then
-          corepack enable
-          pnpm audit --audit-level=moderate
-        elif [ -f package-lock.json ]; then
-          npm audit --audit-level=moderate
-        elif [ -f yarn.lock ]; then
-          yarn audit --level moderate
-        else
-          echo "No lockfile found; skipping package manager audit (Trivy still covers dependencies)."
+        set -euo pipefail
+        TARGET_DIR=""
+        if [ -f "package.json" ]; then
+          TARGET_DIR="."
+        elif [ -n "${METARANG_SUBPROJECT_NODE_DIR:-}" ]; then
+          if [[ ! "${METARANG_SUBPROJECT_NODE_DIR}" =~ ^[A-Za-z0-9._-]+$ ]] || [ "${METARANG_SUBPROJECT_NODE_DIR}" = "." ] || [ "${METARANG_SUBPROJECT_NODE_DIR}" = ".." ]; then
+            echo "::error::Invalid METARANG_SUBPROJECT_NODE_DIR '${METARANG_SUBPROJECT_NODE_DIR}'."
+            exit 1
+          fi
+          if [ -f "${METARANG_SUBPROJECT_NODE_DIR}/package.json" ]; then
+            TARGET_DIR="${METARANG_SUBPROJECT_NODE_DIR}"
+          fi
         fi
+
+        echo "target_dir=${TARGET_DIR}" >> "$GITHUB_OUTPUT"
+        if [ -z "$TARGET_DIR" ]; then
+          echo "No root or validated subproject package.json found; skipping package manager audit (Trivy still covers dependencies)."
+          exit 0
+        fi
+
+        if [ -f "$TARGET_DIR/pnpm-lock.yaml" ]; then
+          corepack enable
+          pnpm --dir "$TARGET_DIR" audit --audit-level=moderate
+        elif [ -f "$TARGET_DIR/package-lock.json" ]; then
+          npm audit --prefix "$TARGET_DIR" --audit-level=moderate
+        elif [ -f "$TARGET_DIR/yarn.lock" ]; then
+          yarn --cwd "$TARGET_DIR" audit --level moderate
+        else
+          echo "No lockfile found in $TARGET_DIR; skipping package manager audit (Trivy still covers dependencies)."
+        fi
+    - name: Run Targeted Trivy Filesystem Dependency Scan on Resolved Node Target
+      if: steps.target.outputs.target_dir != ''
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        scan-type: "fs"
+        scan-ref: ${{ steps.target.outputs.target_dir }}
+        severity: "CRITICAL,HIGH,MEDIUM"
+        ignore-unfixed: true
+        exit-code: "1"

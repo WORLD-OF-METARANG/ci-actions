@@ -3,6 +3,8 @@ name: "MetaRang Core: Automated Semantic Release"
 on:
   workflow_call:
 
+permissions: {}
+
 jobs:
   release:
     runs-on: ubuntu-latest

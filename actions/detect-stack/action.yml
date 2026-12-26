@@ -25,6 +25,12 @@ outputs:
   primary_stack:
     description: "Primary stack identifier for AI Red Team prompts"
     value: ${{ steps.detect.outputs.primary_stack }}
+  subproject_node_dir:
+    description: "Validated depth-1 Node subproject directory when root package.json is absent"
+    value: ${{ steps.detect.outputs.subproject_node_dir }}
+  has_pytest_tests:
+    description: "True if executable pytest suite is detected (manifested or AST-verified stdlib/yaml)"
+    value: ${{ steps.detect.outputs.has_pytest_tests }}
 
 runs:
   using: "composite"
@@ -32,14 +38,16 @@ runs:
     - name: Detect Stack Files
       id: detect
       shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
       run: |
-        IS_GO=$( [ -f go.mod ] || find . -maxdepth 3 -name "go.mod" | grep -q . && echo true || echo false )
-        IS_NODE=$( [ -f package.json ] || find . -maxdepth 3 -name "package.json" | grep -q . && echo true || echo false )
+        IS_GO=$( [ -f go.mod ] || find . -maxdepth 3 -not -path './_ci_actions/*' -name "go.mod" | grep -q . && echo true || echo false )
+        IS_NODE=$( [ -f package.json ] || find . -maxdepth 3 -not -path './_ci_actions/*' -name "package.json" | grep -q . && echo true || echo false )
         IS_LARAVEL=$( [ -f composer.json ] && echo true || echo false )
-        IS_SOLIDITY=$( [ -f foundry.toml ] || find . -maxdepth 4 -name "*.sol" | grep -q . && echo true || echo false )
-        IS_UNITY=$( [ -d ProjectSettings ] || find . -maxdepth 3 -name "*.csproj" | grep -q . && echo true || echo false )
+        IS_SOLIDITY=$( [ -f foundry.toml ] || find . -maxdepth 4 -not -path './_ci_actions/*' -name "*.sol" | grep -q . && echo true || echo false )
+        IS_UNITY=$( [ -d ProjectSettings ] || find . -maxdepth 3 -not -path './_ci_actions/*' -name "*.csproj" | grep -q . && echo true || echo false )
         IS_PYTHON=$( ( [ -f requirements.txt ] || [ -f pyproject.toml ] ) && echo true || echo false )
-        HAS_DOCKER=$( find . -maxdepth 3 -name "Dockerfile*" | grep -q . && echo true || echo false )
+        HAS_DOCKER=$( find . -maxdepth 3 -not -path './_ci_actions/*' -name "Dockerfile*" | grep -q . && echo true || echo false )
 
         PRIMARY="generic"
         if [ "$IS_SOLIDITY" = "true" ]; then PRIMARY="solidity";
@@ -58,5 +66,6 @@ runs:
         echo "is_python=$IS_PYTHON" >> "$GITHUB_OUTPUT"
         echo "has_docker=$HAS_DOCKER" >> "$GITHUB_OUTPUT"
         echo "primary_stack=$PRIMARY" >> "$GITHUB_OUTPUT"
+        python3 "${ACTION_DIR}/detect_stack_probe.py" "."
 
         echo "Detected Stack -> Go:$IS_GO | Node:$IS_NODE | Laravel:$IS_LARAVEL | Solidity:$IS_SOLIDITY | Unity:$IS_UNITY | Docker:$HAS_DOCKER | Primary:$PRIMARY"

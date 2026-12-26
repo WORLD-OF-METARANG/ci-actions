@@ -19,6 +19,8 @@ on:
         description: "Linked issue repository name"
         value: ${{ jobs.governance-gate.outputs.linked_issue_repo }}
 
+permissions: {}
+
 jobs:
   governance-gate:
     name: "Validate Conventional Title, Citizen-ID, DCO & Hub Metadata"

@@ -31,6 +31,8 @@ on:
       GEMINI_API_KEY_FALLBACK:
         required: false
 
+permissions: {}
+
 jobs:
   gemini-spec-hard-gate:
     runs-on: ubuntu-latest

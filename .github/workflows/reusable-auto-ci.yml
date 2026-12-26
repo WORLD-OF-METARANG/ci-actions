@@ -9,9 +9,13 @@ on:
         type: string
         default: "auto"
 
+permissions: {}
+
 jobs:
   detect-stack:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       has_node: ${{ steps.scan.outputs.has_node }}
       has_go: ${{ steps.scan.outputs.has_go }}
@@ -22,6 +26,8 @@ jobs:
       is_docs_only: ${{ steps.scan.outputs.is_docs_only }}
       touches_readme: ${{ steps.scan.outputs.touches_readme }}
       is_canonical_caller_sync: ${{ steps.canonical_caller.outputs.is_canonical_caller_sync }}
+      subproject_node_dir: ${{ steps.probe.outputs.subproject_node_dir }}
+      has_pytest_tests: ${{ steps.probe.outputs.has_pytest_tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +101,6 @@ jobs:
           print(f"auto-ci event={event_name} is_docs_only={is_docs_only} touches_readme={touches_readme}")
           PY
       - name: Checkout ci-actions canonical template
-        if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: WORLD-OF-METARANG/ci-actions
@@ -118,11 +123,24 @@ jobs:
           else
             echo "is_canonical_caller_sync=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Probe Decoupled Subproject Node & AST-Guarded Pytest Coverage
+        id: probe
+        shell: bash
+        run: |
+          if [ -f "./actions/detect-stack/detect_stack_probe.py" ]; then
+            python3 "./actions/detect-stack/detect_stack_probe.py" "."
+          elif [ -f "./_ci_actions/actions/detect-stack/detect_stack_probe.py" ]; then
+            python3 "./_ci_actions/actions/detect-stack/detect_stack_probe.py" "."
+          else
+            { echo "subproject_node_dir="; echo "has_pytest_tests=false"; } >> "$GITHUB_OUTPUT"
+          fi
 
   ci-docs-7lang-parity:
     needs: detect-stack
     if: (github.event_name == 'pull_request' || github.event_name == 'push') && (needs.detect-stack.outputs.is_docs_only == 'true' || needs.detect-stack.outputs.touches_readme == 'true')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,6 +169,8 @@ jobs:
     needs: detect-stack
     if: needs.detect-stack.outputs.has_node == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true' && inputs.ci_profile != 'nextjs-isolated'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -193,10 +213,40 @@ jobs:
           npm test --if-present
           npm run build --if-present
 
+  ci-node-subproject:
+    needs: detect-stack
+    if: needs.detect-stack.outputs.subproject_node_dir != '' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "${{ needs.detect-stack.outputs.subproject_node_dir }}/package-lock.json"
+      - name: Install, Lint, Typecheck & Test Subproject Node Package (Hard Gate)
+        env:
+          CI: "true"
+          SUBDIR: ${{ needs.detect-stack.outputs.subproject_node_dir }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$SUBDIR" =~ ^[A-Za-z0-9._-]+$ ]] || [ "$SUBDIR" = "." ] || [ "$SUBDIR" = ".." ] || [ ! -f "$SUBDIR/package.json" ]; then
+            echo "::error::Invalid or missing subproject Node directory '$SUBDIR'."
+            exit 1
+          fi
+          npm --prefix "$SUBDIR" ci
+          npm --prefix "$SUBDIR" run lint --if-present
+          npm --prefix "$SUBDIR" run typecheck --if-present
+          npm --prefix "$SUBDIR" test
+
   ci-golang:
     needs: detect-stack
     if: needs.detect-stack.outputs.has_go == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -211,6 +261,8 @@ jobs:
     needs: detect-stack
     if: needs.detect-stack.outputs.has_php == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -226,6 +278,8 @@ jobs:
     needs: detect-stack
     if: needs.detect-stack.outputs.has_foundry == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -238,23 +292,49 @@ jobs:
 
   ci-python:
     needs: detect-stack
-    if: needs.detect-stack.outputs.has_python == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
+    if: (needs.detect-stack.outputs.has_python == 'true' || needs.detect-stack.outputs.has_pytest_tests == 'true') && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install & Run Pytest / Syntax Check
+        env:
+          HAS_PYTHON: ${{ needs.detect-stack.outputs.has_python }}
+          HAS_PYTEST_TESTS: ${{ needs.detect-stack.outputs.has_pytest_tests }}
         run: |
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          python -m compileall -q .
-          if command -v pytest >/dev/null 2>&1; then pytest; fi
+          set -euo pipefail
+          if [ -f requirements.txt ]; then
+            python -m pip install --quiet -r requirements.txt
+          elif [ -f pyproject.toml ]; then
+            python -m pip install --quiet -e . 2>/dev/null || true
+          fi
+          export PYTHONPYCACHEPREFIX=/tmp/_metarang_pycache
+          python -m compileall -q -x '(\.git|_ci_actions|node_modules|vendor|lib|Packages|\.venv)' .
+          if [ "$HAS_PYTEST_TESTS" = "true" ]; then
+            if ! python -c "import pytest, yaml" >/dev/null 2>&1; then
+              python -m pip install --quiet pytest pyyaml
+            fi
+            PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. python -m pytest tests
+          elif [ "$HAS_PYTHON" = "true" ] && command -v pytest >/dev/null 2>&1; then
+            set +e
+            PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. pytest
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+              exit "$rc"
+            fi
+          fi
 
   ci-assets-json-check:
     needs: detect-stack
     if: needs.detect-stack.outputs.has_json_assets == 'true' && needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate JSON & GeoJSON Integrity
@@ -291,9 +371,10 @@ jobs:
         run: python3 _ci_actions/scripts/validate_mfl_bundle.py .
 
   ci-summary-gate:
-    needs: [detect-stack, ci-docs-7lang-parity, ci-node, ci-golang, ci-php-laravel, ci-solidity-foundry, ci-python, ci-assets-json-check]
+    needs: [detect-stack, ci-docs-7lang-parity, ci-node, ci-node-subproject, ci-golang, ci-php-laravel, ci-solidity-foundry, ci-python, ci-assets-json-check]
     if: always()
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - name: Enforce 100% Test & Docs-Parity Pass Hard Gate
         env:
@@ -301,6 +382,7 @@ jobs:
           DETECT_STACK_RES: ${{ needs.detect-stack.result }}
           DOCS_RES: ${{ needs.ci-docs-7lang-parity.result }}
           CI_NODE_RES: ${{ needs.ci-node.result }}
+          CI_NODE_SUBPROJECT_RES: ${{ needs.ci-node-subproject.result }}
           CI_GOLANG_RES: ${{ needs.ci-golang.result }}
           CI_PHP_LARAVEL_RES: ${{ needs.ci-php-laravel.result }}
           CI_SOLIDITY_FOUNDRY_RES: ${{ needs.ci-solidity-foundry.result }}
@@ -317,7 +399,7 @@ jobs:
             echo "::error::Docs-only PR requires blocking ci-docs-7lang-parity to succeed (got: $DOCS_RES)."
             exit 1
           fi
-          for res in "$DOCS_RES" "$CI_NODE_RES" "$CI_GOLANG_RES" "$CI_PHP_LARAVEL_RES" "$CI_SOLIDITY_FOUNDRY_RES" "$CI_PYTHON_RES" "$CI_ASSETS_JSON_RES"; do
+          for res in "$DOCS_RES" "$CI_NODE_RES" "$CI_NODE_SUBPROJECT_RES" "$CI_GOLANG_RES" "$CI_PHP_LARAVEL_RES" "$CI_SOLIDITY_FOUNDRY_RES" "$CI_PYTHON_RES" "$CI_ASSETS_JSON_RES"; do
             if [ "$res" = "failure" ] || [ "$res" = "cancelled" ]; then
               echo "::error::One or more required CI test/parity jobs failed ($res)."
               exit 1

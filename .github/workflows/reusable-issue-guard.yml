@@ -1,12 +1,13 @@
 name: MetaRang Bug-Only Issue Guard
 on:
   workflow_call:
-permissions:
-  issues: write
+permissions: {}
 jobs:
   issue-guard:
     if: github.event_name == 'issues' && github.repository != 'WORLD-OF-METARANG/task-hub'
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - name: Enforce Bug-Only Policy
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
