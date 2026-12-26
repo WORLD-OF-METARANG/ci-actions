@@ -1,0 +1,314 @@
+[
+  {
+    "repo": "admin-panel",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/admin-panel/actions/runs/51896372038"
+  },
+  {
+    "repo": "ai-mcp-server",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/ai-mcp-server/actions/runs/51303216759"
+  },
+  {
+    "repo": "ai-npc-engine",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "queued",
+    "retried": true,
+    "run_url": "https://github.com/WORLD-OF-METARANG/ai-npc-engine/actions/runs/51217877068"
+  },
+  {
+    "repo": "app-reactjs",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/app-reactjs/actions/runs/51762426919"
+  },
+  {
+    "repo": "assets-3d-models",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/assets-3d-models/actions/runs/51071876920"
+  },
+  {
+    "repo": "audit-engine",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/audit-engine/actions/runs/51934627752"
+  },
+  {
+    "repo": "blockchain-abi",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/blockchain-abi/actions/runs/51605741041"
+  },
+  {
+    "repo": "code-graph",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/code-graph/actions/runs/51921607861"
+  },
+  {
+    "repo": "contracts-citizen-levels",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/contracts-citizen-levels/actions/runs/51072322277"
+  },
+  {
+    "repo": "contracts-sovereign-assets",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/contracts-sovereign-assets/actions/runs/51376536190"
+  },
+  {
+    "repo": "core-algorithms",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/core-algorithms/actions/runs/51921044697"
+  },
+  {
+    "repo": "core-microservices",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/core-microservices/actions/runs/51559216145"
+  },
+  {
+    "repo": "dao-governance",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/dao-governance/actions/runs/51072382009"
+  },
+  {
+    "repo": "defi-uniswap-liquidity",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/actions/runs/51072365366"
+  },
+  {
+    "repo": "executive-specs",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/executive-specs/actions/runs/51765284996"
+  },
+  {
+    "repo": "faqhub-api",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/faqhub-api/actions/runs/51585817359"
+  },
+  {
+    "repo": "faqhub-web",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/faqhub-web/actions/runs/51073303548"
+  },
+  {
+    "repo": "geo-maps",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/geo-maps/actions/runs/51072061951"
+  },
+  {
+    "repo": "github-bale-router",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/github-bale-router/actions/runs/51271217314"
+  },
+  {
+    "repo": "i18n-engine",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/i18n-engine/actions/runs/51164908595"
+  },
+  {
+    "repo": "map-api",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/map-api/actions/runs/51577644572"
+  },
+  {
+    "repo": "map-web",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/map-web/actions/runs/51306327866"
+  },
+  {
+    "repo": "metarang-media",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/metarang-media/actions/runs/51905649353"
+  },
+  {
+    "repo": "multiverse-foundation",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/multiverse-foundation/actions/runs/51912429708"
+  },
+  {
+    "repo": "repo-topology",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/repo-topology/actions/runs/51164014307"
+  },
+  {
+    "repo": "security-http3-api",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/security-http3-api/actions/runs/51072404655"
+  },
+  {
+    "repo": "shared-contracts",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/shared-contracts/actions/runs/51056764267"
+  },
+  {
+    "repo": "shared-sdk",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/shared-sdk/actions/runs/51056776626"
+  },
+  {
+    "repo": "shop-3d-api",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/shop-3d-api/actions/runs/51073643304"
+  },
+  {
+    "repo": "shop-3d-web",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/shop-3d-web/actions/runs/51124741401"
+  },
+  {
+    "repo": "sso-core",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/sso-core/actions/runs/51113421826"
+  },
+  {
+    "repo": "sso-web",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/sso-web/actions/runs/51736436184"
+  },
+  {
+    "repo": "task-hub",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/task-hub/actions/runs/51936343901"
+  },
+  {
+    "repo": "token-psc",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/token-psc/actions/runs/51071897284"
+  },
+  {
+    "repo": "token-psd",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/token-psd/actions/runs/51072302394"
+  },
+  {
+    "repo": "ui-ux",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/ui-ux/actions/runs/51056815954"
+  },
+  {
+    "repo": "web-nextjs",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "queued",
+    "retried": true,
+    "run_url": "https://github.com/WORLD-OF-METARANG/web-nextjs/actions/runs/51674865784"
+  },
+  {
+    "repo": "world-3d-client",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/world-3d-client/actions/runs/51072038135"
+  },
+  {
+    "repo": "world-3d-server",
+    "version": "ci-actions@v2",
+    "compliance": "Up-to-Date",
+    "last_status": "success",
+    "retried": false,
+    "run_url": "https://github.com/WORLD-OF-METARANG/world-3d-server/actions/runs/51066694188"
+  }
+]
