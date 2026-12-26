@@ -11,16 +11,16 @@ on:
     secrets:
       GEMINI_API_KEY:
         required: false
+      GEMINI_API_KEY_POOL:
+        required: false
 
-permissions:
-  contents: read
-  security-events: write
-  pull-requests: write
-  issues: write
+permissions: {}
 
 jobs:
   detect-stack:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       is_go: ${{ steps.stack.outputs.is_go }}
       is_node: ${{ steps.stack.outputs.is_node }}
@@ -29,6 +29,7 @@ jobs:
       is_unity: ${{ steps.stack.outputs.is_unity }}
       is_python: ${{ steps.stack.outputs.is_python }}
       primary_stack: ${{ steps.stack.outputs.primary_stack }}
+      subproject_node_dir: ${{ steps.stack.outputs.subproject_node_dir }}
       is_docs_only: ${{ steps.docs_filter.outputs.is_docs_only }}
       is_canonical_caller_sync: ${{ steps.canonical_caller.outputs.is_canonical_caller_sync }}
     steps:
@@ -131,6 +132,8 @@ jobs:
 
   scan-secrets:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout target repository (full history for PR diff)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,6 +195,9 @@ jobs:
     needs: detect-stack
     if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout target repository (full history for PR diff audit)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -212,6 +218,9 @@ jobs:
     needs: detect-stack
     if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,8 +235,11 @@ jobs:
 
   stack-security:
     needs: detect-stack
-    if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true' && (needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true')
+    if: needs.detect-stack.outputs.is_docs_only != 'true' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true' && (needs.detect-stack.outputs.is_go == 'true' || needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.subproject_node_dir != '' || needs.detect-stack.outputs.is_laravel == 'true' || needs.detect-stack.outputs.is_solidity == 'true' || needs.detect-stack.outputs.is_python == 'true')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -241,7 +253,9 @@ jobs:
         if: needs.detect-stack.outputs.is_go == 'true'
         uses: ./_ci_actions/actions/stack-go
       - name: Node Security Scan (npm audit & Trivy)
-        if: needs.detect-stack.outputs.is_node == 'true'
+        if: needs.detect-stack.outputs.is_node == 'true' || needs.detect-stack.outputs.subproject_node_dir != ''
+        env:
+          METARANG_SUBPROJECT_NODE_DIR: ${{ needs.detect-stack.outputs.subproject_node_dir }}
         uses: ./_ci_actions/actions/stack-node
       - name: Laravel Security Scan
         if: needs.detect-stack.outputs.is_laravel == 'true'
@@ -264,6 +278,10 @@ jobs:
     needs: detect-stack
     if: inputs.enable_redteam == true && github.event_name == 'pull_request' && needs.detect-stack.outputs.is_canonical_caller_sync != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
     steps:
       - name: Check Gemini API Key availability
         id: check_key
@@ -316,6 +334,7 @@ jobs:
     if: always()
     needs: [detect-stack, scan-secrets, scan-sast, scan-deps, stack-security, ai-redteam]
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
       - name: Evaluate Aggregate Security Gate Results
         shell: bash

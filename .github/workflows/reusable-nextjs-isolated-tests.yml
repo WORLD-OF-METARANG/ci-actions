@@ -24,13 +24,14 @@ on:
         type: number
         default: 60
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   test:
     name: Unit, integration and browser tests
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     timeout-minutes: ${{ inputs.timeout_minutes }}
     env:
       CI: "true"

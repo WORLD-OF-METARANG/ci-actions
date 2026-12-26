@@ -1,19 +1,19 @@
 # WORLD-OF-METARANG / ci-actions — AI-Native Architecture & Refactor Manifesto
 
 ## 0. Autonomous Preflight Bootloader (Self-Discovering Governance Context)
-Before designing, editing, or opening Pull Requests in `WORLD-OF-METARANG/ci-actions`, run live preflight discovery to load the Living Governance Constitution, active arbiter rule IDs, contract consumers, and registered core algorithms:
-- **Local CLI Preflight:** `python3 ../task-hub/scripts/metarang_preflight.py --repos ci-actions`
+Before designing, editing, or opening Pull Requests in `WORLD-OF-METARANG/ci-actions` (`REPO-003`), run live preflight discovery to load the Living Governance Constitution (`v2.9.0`), active arbiter rule IDs, contract consumers, and registered core algorithms:
+- **Local CLI Preflight:** `PYTHONDONTWRITEBYTECODE=1 python3 ../task-hub/scripts/metarang_preflight.py --repos ci-actions`
 - **Edge MCP Tool (`/mcp/dev`):** `metarang_get_live_governance_context({ "repos": ["ci-actions"] })`
-- **Living Constitution:** `WORLD-OF-METARANG/executive-specs/constitution/governance-constitution.json`
+- **Living Constitution (`v2.9.0`):** `WORLD-OF-METARANG/executive-specs/constitution/governance-constitution.json`
 
 ## 1. Mission & Hyperscale Target
-`WORLD-OF-METARANG/ci-actions` (License: `GNU AGPL-3.0`) is the immutable central DevSecOps, Governance, and CI/CD engine orchestrating all active open-source repositories of the MetaRang ecosystem (dynamically resolved from `task-hub/schema/repo-registry.json`) via the floating tag `@v2`.
+`WORLD-OF-METARANG/ci-actions` (License: `GNU AGPL-3.0-only`) is the immutable central DevSecOps, Governance, and CI/CD engine orchestrating all active open-source repositories of the MetaRang ecosystem (dynamically resolved from `task-hub/schema/repo-registry.json` with zero hardcoded repository counts per `AE-HC-02`) via the floating tag `@v2`.
 - **Target Scale:** Hundreds of millions of concurrent global citizens and open-source contributors.
 - **Core Philosophy:** Self-evolving infrastructure governed by transparent public decisions (`Public-Decision-DAO`), deterministic `Zero-Override` security, and zero human bottlenecks.
 
 ## 2. Tooling Boundary: Gemini CLI vs. Antigravity
 AI agents operating on this repository MUST respect the operational boundary:
-- **Gemini CLI (Headless & Terminal Automation):** Used for rapid log triage, single-action SHA updates, GitHub CLI (`gh`) orchestration across 31+ repositories, and automated CI/CD triage pipelines.
+- **Gemini CLI (Headless & Terminal Automation):** Used for rapid log triage, single-action SHA updates, GitHub CLI (`gh`) orchestration across all active repositories resolved dynamically from `task-hub/schema/repo-registry.json`, and automated CI/CD triage pipelines.
 - **Antigravity (Deep Multi-File Agentic Refactoring):** Used for full architectural refactors, cross-workflow DAG redesigns, simultaneous composite action + test-suite rewrites, and schema migrations across the ecosystem.
 
 ## 3. Non-Negotiable Invariants (Red-Line Guardrails)

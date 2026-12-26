@@ -12,14 +12,15 @@ on:
       GOVERNANCE_SYNC_TOKEN:
         required: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   dispatch-algorithm-sync:
     name: "Detect Algorithm Drift & Dispatch algorithm-registry-sync"
     if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-doc-sync]') && github.event.repository.name != 'core-algorithms'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

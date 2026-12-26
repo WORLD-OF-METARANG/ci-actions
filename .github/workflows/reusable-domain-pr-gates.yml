@@ -3,14 +3,13 @@ name: "MetaRang Core: Domain-Specific PR Gates (3D V5.0 & UI/UX Guard)"
 on:
   workflow_call:
 
-permissions:
-  contents: read
-  issues: read
-  pull-requests: write
+permissions: {}
 
 jobs:
   detect-domain:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       is_3d_repo: ${{ steps.scan.outputs.is_3d_repo }}
       is_ui_ux_repo: ${{ steps.scan.outputs.is_ui_ux_repo }}
@@ -28,6 +27,10 @@ jobs:
     needs: detect-domain
     if: needs.detect-domain.outputs.is_3d_repo == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
     steps:
       - name: Checkout repository (with Git LFS)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,6 +143,10 @@ jobs:
     needs: detect-domain
     if: needs.detect-domain.outputs.is_ui_ux_repo == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

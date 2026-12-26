@@ -16,6 +16,6 @@
     "pip-audit",
     "gemini-ai-redteam"
   ],
-  "reason": "Mandatory Zero-Override security enforcement across all 39 active WORLD-OF-METARANG repositories.",
-  "updated_at": "2026-12-15T08:33:44Z"
+  "reason": "Mandatory Zero-Override security enforcement across all active WORLD-OF-METARANG repositories resolved dynamically from task-hub/schema/repo-registry.json.",
+  "updated_at": "2026-12-26T09:50:00Z"
 }

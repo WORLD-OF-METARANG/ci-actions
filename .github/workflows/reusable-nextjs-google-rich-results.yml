@@ -23,13 +23,14 @@ on:
         description: "Service Account JSON credentials for Google Search Console API"
         required: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   inspect-indexed-rich-results:
     name: Inspect indexed Rich Results with Google API
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     timeout-minutes: 15
     steps:
       - name: Checkout
