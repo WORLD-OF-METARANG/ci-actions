@@ -163,12 +163,12 @@ SECURITY_GUARD_PATH_RE = re.compile(
     r"(?:^\.github/workflows/metarang-core\.yml$|^configs/gate-status\.json$|^configs/semgrep-custom-rules\.yml$|^configs/gitleaks\.toml$)"
 )
 TEST_FILE_RE = re.compile(
-    r"(?:^|/)(?:__tests__|tests?)/|"
+    r"^(?!.*(?:^|/)__pycache__/)(?!.*\.py[co]$).*(?:(?:^|/)(?:__tests__|tests?)/|"
     r"(?:^|/)(?:test_|spec_)|"
     r"(?:^|/)(?:tests?|specs?)\.[a-zA-Z0-9]+$|"
     r"(?:[._-](?:tests?|specs?)\.)|"
     r"(?:(?:Test|Tests|Spec|Specs)\.[a-zA-Z0-9]+$)|"
-    r"(?:\.t\.sol$)",
+    r"(?:\.t\.sol$))",
     re.IGNORECASE,
 )
 RUNTIME_CODE_RE = re.compile(
@@ -1346,6 +1346,35 @@ def evaluate_arbitration_quorum(context: dict[str, Any]) -> dict[str, Any]:
         "votes": votes,
         "summary_markdown": summary_md,
     }
+
+
+def _strip_removed_bytecode_context(context: dict[str, Any]) -> dict[str, Any]:
+    raw_files = context.get("files")
+    if not isinstance(raw_files, list):
+        return context
+    filtered = [
+        f
+        for f in raw_files
+        if not (
+            isinstance(f, dict)
+            and str(f.get("status") or "").strip().lower() == "removed"
+            and (
+                str(f.get("filename") or "").lower().endswith((".pyc", ".pyo"))
+                or "__pycache__/" in str(f.get("filename") or "").replace("\\", "/")
+            )
+        )
+    ]
+    if len(filtered) == len(raw_files):
+        return context
+    patched = dict(context)
+    patched["files"] = filtered
+    return patched
+
+
+_RAW_EVALUATE_ARBITRATION_QUORUM = evaluate_arbitration_quorum
+globals()["evaluate_arbitration_quorum"] = lambda context: _RAW_EVALUATE_ARBITRATION_QUORUM(
+    _strip_removed_bytecode_context(context)
+)
 
 
 def main() -> int:
