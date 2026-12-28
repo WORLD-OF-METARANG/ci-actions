@@ -44,8 +44,9 @@ jobs:
             echo "Syncing floating @v2 tag to newly released ${NEW_VER}..."
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -fa v2 -m "Update floating v2 tag to ${NEW_VER}"
+            git tag -f v2 HEAD
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" refs/tags/v2 --force
+            python3 scripts/verify_v2_tag_parity.py --remote origin --tag v2 --expected-sha "$(git rev-parse HEAD)"
           else
             echo "No new v2.*.* tag created on HEAD; floating @v2 unchanged."
           fi
