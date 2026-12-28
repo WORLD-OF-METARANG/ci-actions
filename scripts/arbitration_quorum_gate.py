@@ -13,21 +13,86 @@ import sys
 from typing import Any
 
 _SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
-for _mod_name in (
-    "arbitration_sibling_loaders",
-    "arbitration_ae_mod_guard",
-    "arbitration_stage_k6_helpers",
-    "arbitration_dependabot_lease",
-    "arbitration_th04_lease",
-    "arbitration_cli_runner",
-):
-    _spec = importlib.util.spec_from_file_location(_mod_name, _SCRIPTS_DIR / f"{_mod_name}.py")
-    assert _spec and _spec.loader
-    _mod = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(_mod)
-    for _k, _v in vars(_mod).items():
-        if not _k.startswith("__") and _k not in ("_SCRIPTS_DIR", "_load"):
-            globals()[_k] = _v
+
+
+def _load_fixed_companion(mod_name: str) -> Any:
+    allowed = {
+        "arbitration_sibling_loaders",
+        "arbitration_ae_mod_guard",
+        "arbitration_stage_k6_helpers",
+        "arbitration_dependabot_lease",
+        "arbitration_th04_lease",
+        "arbitration_cli_runner",
+    }
+    if mod_name not in allowed:
+        raise ValueError(f"Disallowed companion module: {mod_name}")
+    spec = importlib.util.spec_from_file_location(mod_name, _SCRIPTS_DIR / f"{mod_name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_sib = _load_fixed_companion("arbitration_sibling_loaders")
+evaluate_consumer_arbiters = _sib.evaluate_consumer_arbiters
+scan_auth_contract_pr_files = _sib.scan_auth_contract_pr_files
+DEPENDABOT_USER_ID = _sib.DEPENDABOT_USER_ID
+is_verified_dependabot_actor = _sib.is_verified_dependabot_actor
+evaluate_dependabot_manifest_scope = _sib.evaluate_dependabot_manifest_scope
+scan_privilege_escalation_pr_files = _sib.scan_privilege_escalation_pr_files
+scan_data_sovereignty_pr_files = _sib.scan_data_sovereignty_pr_files
+build_data_impact_manifest = _sib.build_data_impact_manifest
+render_data_impact_markdown = _sib.render_data_impact_markdown
+is_verified_bot_1001 = _sib.is_verified_bot_1001
+evaluate_autonomy_domain_guard = _sib.evaluate_autonomy_domain_guard
+evaluate_autonomy_lifecycle_gate = _sib.evaluate_autonomy_lifecycle_gate
+
+_aem = _load_fixed_companion("arbitration_ae_mod_guard")
+TEST_FILE_RE = _aem.TEST_FILE_RE
+GS_MAX_LOC = _aem.GS_MAX_LOC
+NEW_OPERATIONAL_SCRIPT_MAX_LOC = _aem.NEW_OPERATIONAL_SCRIPT_MAX_LOC
+OPERATIONAL_SCRIPT_RE = _aem.OPERATIONAL_SCRIPT_RE
+HARDCODED_REPO_COUNT_RE = _aem.HARDCODED_REPO_COUNT_RE
+HARDCODED_SHEET_HEADERS_RE = _aem.HARDCODED_SHEET_HEADERS_RE
+GS_TAB_SYNC_FN_RE = _aem.GS_TAB_SYNC_FN_RE
+SHEETS_SIMULATOR_TEST_RE = _aem.SHEETS_SIMULATOR_TEST_RE
+STATIC_REPO_SLUG_ARRAY_RE = _aem.STATIC_REPO_SLUG_ARRAY_RE
+AE_MOD_EXEMPT_NAMES = _aem.AE_MOD_EXEMPT_NAMES
+_extract_added_lines = _aem._extract_added_lines
+_extract_removed_lines = _aem._extract_removed_lines
+_evaluate_ae_mod_rules = _aem._evaluate_ae_mod_rules
+
+_stg = _load_fixed_companion("arbitration_stage_k6_helpers")
+TRUSTED_K6_EVIDENCE_AUTHORS = _stg.TRUSTED_K6_EVIDENCE_AUTHORS
+TRUSTED_AUTOMERGE_ACTORS = _stg.TRUSTED_AUTOMERGE_ACTORS
+TASK_UID_RE = _stg.TASK_UID_RE
+STAGING_PROMOTE_RE = _stg.STAGING_PROMOTE_RE
+PROMOTE_HEAD_BRANCH_RE = _stg.PROMOTE_HEAD_BRANCH_RE
+STAGE_K6_EVIDENCE_RE = _stg.STAGE_K6_EVIDENCE_RE
+_is_official_stage_promotion_pr = _stg._is_official_stage_promotion_pr
+_extract_stage_k6_evidence = _stg._extract_stage_k6_evidence
+_is_valid_workflow_run_id = _stg._is_valid_workflow_run_id
+_shas_match = _stg._shas_match
+_extract_task_uid = _stg._extract_task_uid
+
+_dep = _load_fixed_companion("arbitration_dependabot_lease")
+DEPENDABOT_LEASE_TTL_SECONDS = _dep.DEPENDABOT_LEASE_TTL_SECONDS
+FAILING_CI_CONCLUSIONS = _dep.FAILING_CI_CONCLUSIONS
+_is_dependabot_pr = _dep._is_dependabot_pr
+build_dependabot_maint_uid = _dep.build_dependabot_maint_uid
+_severity_rank = _dep._severity_rank
+_pr_priority_key = _dep._pr_priority_key
+_extract_dependabot_package_scope = _dep._extract_dependabot_package_scope
+_meta_is_verified_dependabot = _dep._meta_is_verified_dependabot
+is_dependabot_lease_stale_or_failing = _dep.is_dependabot_lease_stale_or_failing
+
+_th04 = _load_fixed_companion("arbitration_th04_lease")
+_is_superseded_overlap = _th04._is_superseded_overlap
+resolve_th04_priority_lease = _th04.resolve_th04_priority_lease
+
+_cli = _load_fixed_companion("arbitration_cli_runner")
+_strip_removed_bytecode_context = _cli._strip_removed_bytecode_context
+run_arbitration_cli = _cli.run_arbitration_cli
 
 ARBITER_IDS = (
     "arbiter:task-hub",
