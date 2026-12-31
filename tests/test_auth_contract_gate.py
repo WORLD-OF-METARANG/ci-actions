@@ -401,7 +401,11 @@ def test_canonical_metarang_core_and_pr_governance_burst_protection():
     core_wf = (REPO_ROOT / ".github" / "workflows" / "metarang-core.yml").read_text(encoding="utf-8")
     core_doc = yaml.safe_load(core_wf)
     assert "concurrency" in core_doc
-    assert "github.event.pull_request.number || github.ref" in core_doc["concurrency"]["group"]
+    conc_group = core_doc["concurrency"]["group"]
+    assert (
+        "github.event.pull_request.number || github.event.issue.number || github.event.discussion.number || github.ref"
+        in conc_group
+    ), f"Expected per-issue/discussion concurrency isolation in metarang-core.yml: {conc_group}"
     assert "github.event_name == 'pull_request'" in str(core_doc["concurrency"]["cancel-in-progress"])
     pr_types = (core_doc.get("on") or core_doc.get(True) or {}).get("pull_request", {}).get("types", [])
     assert "labeled" not in pr_types, f"Bot taxonomy label storms prevented by excluding 'labeled': {pr_types}"
