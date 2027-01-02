@@ -1,18 +1,18 @@
-# WORLD-OF-METARANG — Live CI Actions Matrix (2027-01-01 12:02 UTC)
+# WORLD-OF-METARANG — Live CI Actions Matrix (2027-01-02 11:00 UTC)
 
 | Repository | Engine Version | Compliance | Last Run | Retried |
 | :--- | :---: | :---: | :---: | :---: |
-| `admin-panel` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/admin-panel/actions/runs/52779402115) | No |
+| `admin-panel` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/admin-panel/actions/runs/53247868439) | No |
 | `ai-mcp-server` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/ai-mcp-server/actions/runs/51303216759) | No |
 | `ai-npc-engine` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/ai-npc-engine/actions/runs/52226230227) | No |
 | `app-reactjs` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/app-reactjs/actions/runs/53118878563) | No |
 | `assets-3d-models` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/assets-3d-models/actions/runs/51071876920) | No |
-| `audit-engine` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/audit-engine/actions/runs/53106213223) | No |
+| `audit-engine` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/audit-engine/actions/runs/53262527726) | No |
 | `blockchain-abi` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/blockchain-abi/actions/runs/52982651579) | No |
-| `code-graph` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/code-graph/actions/runs/53119697646) | No |
+| `code-graph` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/code-graph/actions/runs/53275059478) | No |
 | `contracts-citizen-levels` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/contracts-citizen-levels/actions/runs/51072322277) | No |
 | `contracts-sovereign-assets` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/contracts-sovereign-assets/actions/runs/52738178911) | No |
-| `core-algorithms` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/core-algorithms/actions/runs/52958697314) | No |
+| `core-algorithms` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/core-algorithms/actions/runs/53143322748) | No |
 | `core-microservices` | `ci-actions@v2` | **Up-to-Date** | [in_progress](https://github.com/WORLD-OF-METARANG/core-microservices/actions/runs/52953261652) | Yes |
 | `dao-governance` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/dao-governance/actions/runs/52183399872) | No |
 | `defi-uniswap-liquidity` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/defi-uniswap-liquidity/actions/runs/51072365366) | No |
@@ -34,11 +34,11 @@
 | `shop-3d-web` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/shop-3d-web/actions/runs/52576215112) | No |
 | `sso-core` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/sso-core/actions/runs/52567025458) | No |
 | `sso-web` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/sso-web/actions/runs/53098060637) | No |
-| `task-hub` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/task-hub/actions/runs/53132620484) | No |
-| `threejs` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/threejs/actions/runs/52840964319) | No |
+| `task-hub` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/task-hub/actions/runs/53267570060) | No |
+| `threejs` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/threejs/actions/runs/53178203643) | No |
 | `token-psc` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/token-psc/actions/runs/51965561619) | No |
 | `token-psd` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/token-psd/actions/runs/51072302394) | No |
 | `ui-ux` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/ui-ux/actions/runs/51056815954) | No |
-| `web-nextjs` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/web-nextjs/actions/runs/53123397906) | No |
+| `web-nextjs` | `ci-actions@v2` | **Up-to-Date** | [in_progress](https://github.com/WORLD-OF-METARANG/web-nextjs/actions/runs/53194464512) | Yes |
 | `world-3d-client` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/world-3d-client/actions/runs/52945053056) | No |
 | `world-3d-server` | `ci-actions@v2` | **Up-to-Date** | [success](https://github.com/WORLD-OF-METARANG/world-3d-server/actions/runs/52994135819) | No |
